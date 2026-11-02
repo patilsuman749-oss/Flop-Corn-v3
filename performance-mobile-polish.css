@@ -33,3 +33,81 @@ button, a { touch-action: manipulation; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+
+/* =========================================================
+   MOBILE MOTION REDUCTION
+   Desktop keeps the original cinematic motion. On phones,
+   decorative/continuous animation is removed for smoother
+   scrolling, lower GPU use and fewer rendering glitches.
+========================================================= */
+@media screen and (max-width: 768px), (hover: none) and (pointer: coarse) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  /* Stop decorative and looping motion across all site pages. */
+  *, *::before, *::after {
+    animation: none !important;
+    animation-name: none !important;
+    transition-duration: 0.12s !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
+
+  /* Avoid expensive blur/backdrop effects on small GPUs. */
+  [class*="glass"],
+  [class*="Glass"],
+  .modal,
+  .modal-content,
+  .movie-modal,
+  .movie-details-modal,
+  .fc-buddy-panel,
+  .fc-movie-buddy .fc-buddy-panel,
+  .mobile-menu,
+  .ios-install-overlay,
+  .ios-install-box {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  /* Prevent fixed desktop parallax backgrounds from repainting. */
+  body, .hero, .movie-hero, [class*="banner"], [class*="parallax"] {
+    background-attachment: scroll !important;
+  }
+
+  /* Remove decorative glow filters that can be costly on mobile. */
+  .hero::before,
+  .hero::after,
+  [class*="glow"],
+  [class*="Glow"],
+  [class*="particle"],
+  [class*="Particle"] {
+    filter: none !important;
+  }
+
+  /* Keep touch interactions immediate and avoid hover-only motion. */
+  a:hover, button:hover, [role="button"]:hover,
+  .movie-card:hover, .movie-poster:hover {
+    transform: none !important;
+  }
+
+  /* Preserve visible content that used animation-fill-mode: forwards. */
+  .reveal, .fade-in, .fadeIn, .fade-up, .fadeUp,
+  .slide-in, .slideIn, .visible, .is-visible {
+    opacity: 1 !important;
+    visibility: visible !important;
+  }
+}
+
+/* Users who request reduced motion get the same calm experience
+   regardless of screen size. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
