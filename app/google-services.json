@@ -1,0 +1,76 @@
+{
+  "project_info": {
+    "project_number": "950178590730",
+    "project_id": "flop-corn",
+    "storage_bucket": "flop-corn.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:950178590730:android:bec7b88c59273d7a9e6ff3",
+        "android_client_info": {
+          "package_name": "com.flopcorn.ap"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "950178590730-e57t1jbsov06845mi01gts17mjpcdddl.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDRTzfvrWerxnTiXq7OWU0k-6p6-xox5Hk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "950178590730-e57t1jbsov06845mi01gts17mjpcdddl.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:950178590730:android:a92ccee8c4415dc79e6ff3",
+        "android_client_info": {
+          "package_name": "com.flopcorn.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "950178590730-hlbbq94vpp88hga52o6tbv1vo0tf0vm2.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.flopcorn.app",
+            "certificate_hash": "fb437da0fa82179d03f5a57f141f37a15c002fa3"
+          }
+        },
+        {
+          "client_id": "950178590730-e57t1jbsov06845mi01gts17mjpcdddl.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDRTzfvrWerxnTiXq7OWU0k-6p6-xox5Hk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "950178590730-e57t1jbsov06845mi01gts17mjpcdddl.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

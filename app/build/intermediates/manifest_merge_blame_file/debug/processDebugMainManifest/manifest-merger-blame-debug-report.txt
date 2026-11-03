@@ -1,0 +1,53 @@
+1<?xml version="1.0" encoding="utf-8"?>
+2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+3    package="com.flopcorn.app"
+4    android:versionCode="1"
+5    android:versionName="1.0" >
+6
+7    <uses-sdk
+8        android:minSdkVersion="21"
+9        android:targetSdkVersion="34" />
+10
+11    <uses-permission android:name="android.permission.INTERNET" />
+11-->C:\Users\Bitm\Desktop\Flop-Corn-v3\app\src\main\AndroidManifest.xml:4:5-67
+11-->C:\Users\Bitm\Desktop\Flop-Corn-v3\app\src\main\AndroidManifest.xml:4:22-64
+12    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+12-->C:\Users\Bitm\Desktop\Flop-Corn-v3\app\src\main\AndroidManifest.xml:5:5-79
+12-->C:\Users\Bitm\Desktop\Flop-Corn-v3\app\src\main\AndroidManifest.xml:5:22-76
+13
+14    <application
+14-->C:\Users\Bitm\Desktop\Flop-Corn-v3\app\src\main\AndroidManifest.xml:7:5-24:19
+15        android:allowBackup="true"
+15-->C:\Users\Bitm\Desktop\Flop-Corn-v3\app\src\main\AndroidManifest.xml:8:9-35
+16        android:debuggable="true"
+17        android:extractNativeLibs="true"
+18        android:icon="@mipmap/ic_launcher"
+18-->C:\Users\Bitm\Desktop\Flop-Corn-v3\app\src\main\AndroidManifest.xml:9:9-43
+19        android:label="FlopCorn"
+19-->C:\Users\Bitm\Desktop\Flop-Corn-v3\app\src\main\AndroidManifest.xml:11:9-33
+20        android:roundIcon="@mipmap/ic_launcher_round"
+20-->C:\Users\Bitm\Desktop\Flop-Corn-v3\app\src\main\AndroidManifest.xml:10:9-54
+21        android:theme="@android:style/Theme.DeviceDefault.NoActionBar" >
+21-->C:\Users\Bitm\Desktop\Flop-Corn-v3\app\src\main\AndroidManifest.xml:12:9-71
+22        <activity
+22-->C:\Users\Bitm\Desktop\Flop-Corn-v3\app\src\main\AndroidManifest.xml:14:9-22:20
+23            android:name="com.flopcorn.app.MainActivity"
+23-->C:\Users\Bitm\Desktop\Flop-Corn-v3\app\src\main\AndroidManifest.xml:15:13-41
+24            android:configChanges="orientation|screenSize|keyboardHidden"
+24-->C:\Users\Bitm\Desktop\Flop-Corn-v3\app\src\main\AndroidManifest.xml:17:13-74
+25            android:exported="true" >
+25-->C:\Users\Bitm\Desktop\Flop-Corn-v3\app\src\main\AndroidManifest.xml:16:13-36
+26            <intent-filter>
+26-->C:\Users\Bitm\Desktop\Flop-Corn-v3\app\src\main\AndroidManifest.xml:18:13-21:29
+27                <action android:name="android.intent.action.MAIN" />
+27-->C:\Users\Bitm\Desktop\Flop-Corn-v3\app\src\main\AndroidManifest.xml:19:17-69
+27-->C:\Users\Bitm\Desktop\Flop-Corn-v3\app\src\main\AndroidManifest.xml:19:25-66
+28
+29                <category android:name="android.intent.category.LAUNCHER" />
+29-->C:\Users\Bitm\Desktop\Flop-Corn-v3\app\src\main\AndroidManifest.xml:20:17-77
+29-->C:\Users\Bitm\Desktop\Flop-Corn-v3\app\src\main\AndroidManifest.xml:20:27-74
+30            </intent-filter>
+31        </activity>
+32    </application>
+33
+34</manifest>
