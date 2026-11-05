@@ -1,0 +1,233 @@
+/* FLOP CORN — Ramayana release-day feature */
+.ramayana-feature {
+    --rama-gold: #e9bd68;
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    margin: 30px auto 76px;
+    width: min(1380px, calc(100% - 64px));
+    min-height: 410px;
+    border: 1px solid rgba(225, 177, 94, .27);
+    border-radius: 26px;
+    background: radial-gradient(ellipse at 52% 45%, rgba(112, 60, 26, .3), transparent 52%), linear-gradient(112deg, #100d0a 0%, #1b120d 52%, #08090d 100%);
+    box-shadow: 0 24px 70px rgba(0,0,0,.38), inset 0 0 60px rgba(211,153,73,.055);
+}
+.ramayana-feature::before,
+.ramayana-feature::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    pointer-events: none;
+}
+.ramayana-feature::before {
+    inset: 12px;
+    border: 1px solid rgba(233,189,104,.13);
+    border-radius: 18px;
+}
+.ramayana-feature::after {
+    width: 420px;
+    height: 420px;
+    right: 20%;
+    top: -220px;
+    border-radius: 50%;
+    background: rgba(207,130,55,.13);
+    filter: blur(90px);
+}
+.ramayana-feature-glow {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    opacity: .16;
+    background-image: url("assets/images/ramayana-characters.png");
+    background-size: cover;
+    background-position: center 42%;
+    filter: blur(22px) saturate(.8);
+    transform: scale(1.08);
+}
+.ramayana-feature-inner {
+    display: grid;
+    grid-template-columns: minmax(240px, 1.02fr) minmax(280px, 1.2fr) minmax(145px, .55fr);
+    align-items: center;
+    gap: clamp(20px, 3vw, 48px);
+    min-height: 410px;
+    padding: clamp(28px, 4vw, 54px);
+}
+.ramayana-art-wrap {
+    position: relative;
+    overflow: hidden;
+    min-height: 285px;
+    align-self: stretch;
+    border: 1px solid rgba(233,189,104,.3);
+    border-radius: 18px;
+    background: #21150f;
+    box-shadow: 0 18px 40px rgba(0,0,0,.35);
+}
+.ramayana-characters {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    inset: 0;
+    object-fit: cover;
+    object-position: center;
+}
+.ramayana-art-wrap::after {
+    content: "";
+    position: absolute;
+    inset: 35% 0 0;
+    background: linear-gradient(transparent, rgba(9,7,6,.9));
+}
+.ramayana-art-caption {
+    position: absolute;
+    z-index: 1;
+    bottom: 18px;
+    left: 18px;
+    right: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    color: #f4d9a5;
+    letter-spacing: .16em;
+    font-size: 9px;
+    font-weight: 800;
+}
+.ramayana-art-caption span:last-child { color: rgba(255,239,211,.75); font-size: 8px; letter-spacing: .12em; }
+.ramayana-copy { min-width: 0; color: #fff5e5; }
+.ramayana-kicker { display: flex; align-items: center; gap: 10px; color: #d9b77c; font-size: 9px; font-weight: 800; letter-spacing: .23em; }
+.ramayana-kicker-line { width: 24px; height: 1px; background: #b88a4c; }
+.ramayana-release-tag { display: inline-flex; align-items: center; gap: 8px; margin-top: 25px; padding: 7px 11px; border: 1px solid rgba(239,191,109,.38); border-radius: 999px; color: #f4cb83; background: rgba(190,123,50,.12); font-size: 10px; font-weight: 800; letter-spacing: .12em; }
+.ramayana-copy h2 { margin: 16px 0 5px; color: #fff6e9; font-family: Outfit, sans-serif; font-size: clamp(32px, 4vw, 53px); line-height: .99; letter-spacing: -.045em; }
+.ramayana-copy h2 span { color: #e5b96d; }
+.ramayana-title-word { color: #e9c17b; font-family: Georgia, serif; font-size: clamp(23px, 2.5vw, 34px); letter-spacing: .13em; text-shadow: 0 2px 18px rgba(230,175,91,.22); }
+.ramayana-description { max-width: 440px; margin-top: 15px; color: rgba(255,242,222,.72); font-size: 13px; line-height: 1.8; }
+.ramayana-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 17px; margin-top: 23px; }
+.ramayana-cta { display: inline-flex; align-items: center; gap: 9px; min-height: 43px; padding: 0 17px; border-radius: 9px; color: #1a1008; background: linear-gradient(135deg,#f5d28e,#c28b43); box-shadow: 0 7px 22px rgba(199,143,68,.2); font-size: 11px; font-weight: 900; transition: transform .2s ease, filter .2s ease; }
+.ramayana-cta:hover { transform: translateY(-2px); filter: brightness(1.08); }
+.ramayana-review-cta { border: 1px solid rgba(255,224,170,.68); }
+.ramayana-explore-link { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; color: #f4d9ad; font-size: 11px; font-weight: 750; text-decoration: none; transition: color .2s ease; }
+.ramayana-explore-link:hover { color: #fff; }
+.ramayana-explore-link i { color: #e7bd78; }
+.ramayana-today { color: #e9c17b; font-size: 9px; font-weight: 900; letter-spacing: .13em; }
+.ramayana-today i { margin-right: 5px; }
+.ramayana-ornament { margin-top: 24px; color: rgba(218,176,111,.56); font-family: Georgia,serif; font-size: 12px; letter-spacing: .12em; }
+.ramayana-poster-wrap { position: relative; justify-self: end; width: min(100%, 190px); transform: rotate(2deg); filter: drop-shadow(0 18px 25px rgba(0,0,0,.55)); }
+.ramayana-poster-wrap img { width: 100%; aspect-ratio: 2 / 2.8; object-fit: cover; border: 1px solid rgba(238,194,122,.55); border-radius: 8px; }
+.ramayana-poster-shine { position: absolute; inset: 0; border-radius: 8px; pointer-events: none; background: linear-gradient(115deg,rgba(255,255,255,.17),transparent 28%,transparent 72%,rgba(255,213,145,.1)); }
+@media (max-width: 900px) {
+    .ramayana-feature { width: min(100% - 32px, 700px); margin: 22px auto 54px; }
+    .ramayana-feature-inner { grid-template-columns: minmax(0,1fr) minmax(125px,.42fr); gap: 22px; padding: 28px; }
+    .ramayana-art-wrap { grid-column: 1 / -1; min-height: 230px; max-height: 260px; }
+    .ramayana-copy { grid-column: 1; }
+    .ramayana-poster-wrap { grid-column: 2; grid-row: 2; width: min(100%,155px); }
+}
+@media (max-width: 560px) {
+    .ramayana-feature { width: calc(100% - 24px); border-radius: 19px; }
+    .ramayana-feature-inner { display: flex; flex-direction: column; align-items: stretch; gap: 22px; padding: 20px; }
+    .ramayana-art-wrap { min-height: 190px; max-height: 210px; }
+    .ramayana-kicker { font-size: 8px; }
+    .ramayana-release-tag { margin-top: 16px; }
+    .ramayana-copy h2 { font-size: 38px; }
+    .ramayana-description { font-size: 12px; }
+    .ramayana-actions { gap: 12px; }
+    .ramayana-cta { min-height: 42px; }
+    .ramayana-poster-wrap { align-self: center; width: 128px; transform: rotate(0); }
+    .ramayana-ornament { margin-top: 15px; text-align: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .ramayana-cta { transition: none; }
+}
+
+/* Mobile refinement: keep the Ramayana feature comfortable on narrow screens */
+@media (max-width: 560px) {
+    .ramayana-feature {
+        width: calc(100% - 20px);
+        margin: 16px auto 38px;
+        min-height: 0;
+        overflow: clip;
+    }
+    .ramayana-feature-inner {
+        width: 100%;
+        min-height: 0;
+        box-sizing: border-box;
+        padding: 14px;
+        gap: 16px;
+    }
+    .ramayana-art-wrap {
+        width: 100%;
+        min-height: 0;
+        height: clamp(150px, 48vw, 205px);
+        max-height: none;
+        flex: none;
+    }
+    .ramayana-art-caption { left: 12px; right: 12px; bottom: 12px; }
+    .ramayana-copy { width: 100%; box-sizing: border-box; }
+    .ramayana-kicker {
+        flex-wrap: wrap;
+        gap: 7px;
+        font-size: 7px;
+        letter-spacing: .16em;
+    }
+    .ramayana-release-tag {
+        margin-top: 13px;
+        padding: 6px 9px;
+        font-size: 9px;
+    }
+    .ramayana-copy h2 {
+        margin-top: 13px;
+        font-size: clamp(29px, 9vw, 38px);
+        line-height: 1.02;
+        overflow-wrap: anywhere;
+    }
+    .ramayana-title-word {
+        font-size: clamp(21px, 7vw, 28px);
+        letter-spacing: .09em;
+        overflow-wrap: anywhere;
+    }
+    .ramayana-description {
+        margin-top: 11px;
+        font-size: 12px;
+        line-height: 1.65;
+    }
+    .ramayana-actions {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+        width: 100%;
+        margin-top: 17px;
+    }
+    .ramayana-cta,
+    .ramayana-explore-link {
+        box-sizing: border-box;
+        width: 100%;
+        min-height: 46px;
+        justify-content: center;
+        padding: 0 12px;
+        text-align: center;
+        font-size: 12px;
+    }
+    .ramayana-today {
+        display: block;
+        text-align: center;
+        padding-top: 3px;
+        font-size: 9px;
+    }
+    .ramayana-poster-wrap {
+        width: min(46%, 145px);
+        max-width: 145px;
+        margin: 0 auto 3px;
+        align-self: center;
+    }
+    .ramayana-ornament {
+        margin-top: 5px;
+        font-size: 11px;
+    }
+}
+
+@media (max-width: 360px) {
+    .ramayana-feature-inner { padding: 11px; gap: 13px; }
+    .ramayana-art-wrap { height: 145px; }
+    .ramayana-kicker { font-size: 6.5px; }
+    .ramayana-copy h2 { font-size: 29px; }
+    .ramayana-title-word { font-size: 21px; }
+    .ramayana-description { font-size: 11px; }
+}
