@@ -195,7 +195,12 @@ function escapeHtml(str) {
 
     const div = document.createElement("div");
     div.textContent = str || "";
-    return div.innerHTML;
+
+    // innerHTML escapes <, > and &, but not quotes. Quotes matter when the
+    // value is placed inside an HTML attribute (src, alt, data-*).
+    return div.innerHTML
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
 
 }
 
@@ -209,9 +214,10 @@ export function renderCollectionCardHTML(coll) {
     const posterHTML = posters.length
         ? posters.map((p) => `
             <img
-                src="${p ? POSTER_IMAGE_URL + p : "assets/images/flopcorn-logo.png"}"
+                src="${escapeHtml(p ? POSTER_IMAGE_URL + p : "assets/images/flopcorn-logo.png")}"
                 alt=""
                 loading="lazy"
+                onerror="this.onerror=null;this.src='assets/images/flopcorn-logo.png'"
             >
           `).join("")
         : `
@@ -221,7 +227,7 @@ export function renderCollectionCardHTML(coll) {
         `;
 
     return `
-        <div class="collection-card" data-collection-id="${coll.id}">
+        <div class="collection-card" data-collection-id="${escapeHtml(coll.id)}">
 
             <div class="collection-cover cover-count-${Math.min(posters.length, 4)}">
                 ${posterHTML}

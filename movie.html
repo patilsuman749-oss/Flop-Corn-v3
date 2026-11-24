@@ -1768,6 +1768,7 @@
             id="userRating"
             min="1"
             max="10"
+            step="1"
             placeholder="Give your rating">
 
         <label>Your Review</label>
@@ -1775,6 +1776,7 @@
         <textarea
             id="userReview"
             rows="5"
+            maxlength="1000"
             placeholder="Tell everyone what you think..."></textarea>
 
         <div class="review-buttons">
@@ -2106,8 +2108,81 @@ import {
     listenUserCollections,
     listenPublicCollections,
     collectionMoviesArray,
+    escapeHtml,
     POSTER_IMAGE_URL
 } from "./collections.js";
+
+
+        const FALLBACK_AVATAR = "assets/images/flopcorn-logo.png";
+
+        // Attach once-only error handlers to images rendered from Firestore
+        // data. A dead Google/TMDB image should show the local logo instead
+        // of a broken-image icon.
+        function bindImageFallbacks(container) {
+
+            if (!container) return;
+
+            container.querySelectorAll("img[data-fallback]").forEach((img) => {
+
+                const useFallback = () => {
+                    const fallback = img.dataset.fallback;
+                    img.dataset.fallback = "";
+                    if (fallback) img.src = fallback;
+                };
+
+                // The error can fire before this function runs for a
+                // cached/broken URL, so handle that case too.
+                if (img.complete && img.naturalWidth === 0) {
+                    useFallback();
+                    return;
+                }
+
+                img.addEventListener("error", useFallback, { once: true });
+
+            });
+
+        }
+
+        function applyAvatar(image, url) {
+
+            if (!image) return;
+
+            image.onerror = () => {
+                image.onerror = null;
+                image.src = FALLBACK_AVATAR;
+            };
+
+            image.src = url || FALLBACK_AVATAR;
+
+        }
+
+        function updateMovieMeter(totalRating, reviewCount) {
+
+            const score = document.getElementById("meterScore");
+            const fill = document.getElementById("meterFill");
+            const verdict = document.getElementById("meterVerdict");
+
+            if (!score || !fill || !verdict) return;
+
+            if (reviewCount === 0) {
+                score.textContent = "0.0";
+                fill.style.width = "0%";
+                verdict.textContent = "No reviews yet";
+                return;
+            }
+
+            const average = totalRating / reviewCount;
+
+            score.textContent = average.toFixed(1);
+            fill.style.width = `${average * 10}%`;
+            verdict.textContent =
+                average >= 7
+                    ? "🔥 GO FOR IT"
+                    : average >= 5
+                        ? "🍿 TIMEPASS"
+                        : "❌ SKIP IT";
+
+        }
 
 
         /* ===============================
@@ -2867,9 +2942,6 @@ watchlistButton.addEventListener(
                         userName:
                             auth.currentUser.displayName,
 
-                        userEmail:
-                            auth.currentUser.email,
-
                         movieId:
                             currentMovie.id,
 
@@ -2981,23 +3053,23 @@ function renderAddToCollectionList(items) {
         const isInCollection = !!(coll.movies && coll.movies[currentMovie.id]);
 
         return `
-            <label class="add-to-collection-row" data-collection-id="${coll.id}">
+            <label class="add-to-collection-row" data-collection-id="${escapeHtml(coll.id)}">
 
                 <img
-                    src="${currentMovie.poster_path
+                    src="${escapeHtml(currentMovie.poster_path
                         ? IMAGE_URL + currentMovie.poster_path
-                        : "assets/images/flopcorn-logo.png"}"
+                        : FALLBACK_AVATAR)}"
                     alt=""
                 >
 
                 <div class="row-info">
-                    <strong>${coll.name}</strong>
+                    <strong>${escapeHtml(coll.name)}</strong>
                     <span>${Object.keys(coll.movies || {}).length} movies</span>
                 </div>
 
                 <input
                     type="checkbox"
-                    data-collection-id="${coll.id}"
+                    data-collection-id="${escapeHtml(coll.id)}"
                     ${isInCollection ? "checked" : ""}
                 >
 
@@ -3282,55 +3354,92 @@ cancelReview.addEventListener("click", () => {
 
 submitReview.addEventListener("click", async () => {
 
-    const rating = document.getElementById("userRating").value;
-    const review = document.getElementById("userReview").value;
-
-    if (!rating || !review) {
-        alert("Please fill all fields.");
+    if (!auth.currentUser) {
+        alert("Please sign in with Google first 🍿");
         return;
     }
+
     if (!currentMovie) {
-    alert("Movie data not loaded yet");
-    return;
-}
+        alert("Movie data not loaded yet");
+        return;
+    }
+
+    const ratingInput = document.getElementById("userRating");
+    const reviewInput = document.getElementById("userReview");
+
+    const ratingValue = Number(ratingInput.value);
+    const reviewText = reviewInput.value.trim();
+
+    if (!Number.isInteger(ratingValue) || ratingValue < 1 || ratingValue > 10) {
+        alert("Please give a rating from 1 to 10 ⭐");
+        return;
+    }
+
+    if (!reviewText) {
+        alert("Please write your review 🍿");
+        return;
+    }
+
+    if (reviewText.length > 1000) {
+        alert("Please keep your review under 1000 characters.");
+        return;
+    }
+
+    submitReview.disabled = true;
 
     try {
 
-       await addDoc(collection(db, "reviews"), {
+        // Prefer the user's Flop Corn username over their Google name.
+        let userName = auth.currentUser.displayName || "Movie Fan";
 
-    movieId: currentMovie.id,
-    movieTitle: currentMovie.title,
-    moviePoster: currentMovie.poster_path,
+        try {
+            const profileSnap = await getDoc(
+                doc(db, "users", auth.currentUser.uid)
+            );
 
-    userId: auth.currentUser.uid,
-    userName: auth.currentUser.displayName,
-    userPhoto: auth.currentUser.photoURL,
-    userEmail: auth.currentUser.email,
+            if (profileSnap.exists() && profileSnap.data().username) {
+                userName = profileSnap.data().username;
+            }
+        } catch (profileError) {
+            console.warn("Could not load display name:", profileError);
+        }
 
-    rating: Number(rating),
-    review: review,
+        await addDoc(collection(db, "reviews"), {
+            movieId: currentMovie.id,
+            movieTitle: currentMovie.title,
+            moviePoster: currentMovie.poster_path || "",
 
-    createdAt: serverTimestamp()
+            // No email is stored with reviews. Ownership is keyed by uid.
+            userId: auth.currentUser.uid,
+            userName: userName,
+            userPhoto: auth.currentUser.photoURL || "",
 
-});
+            rating: ratingValue,
+            review: reviewText,
+
+            createdAt: serverTimestamp()
+        });
 
         alert("Review submitted successfully! 🍿");
 
-        document.getElementById("userRating").value = "";
-        document.getElementById("userReview").value = "";
-
+        ratingInput.value = "";
+        reviewInput.value = "";
         reviewModal.style.display = "none";
 
-    }  catch (error) {
+    } catch (error) {
 
-    console.error(error);
+        console.error(error);
 
-    alert(
-        error.code + "\n\n" +
-        error.message
-    );
+        alert(
+            (error.code || "Error") + "\n\n" +
+            error.message
+        );
 
-}
+    } finally {
+
+        submitReview.disabled = false;
+
+    }
 
 });
 
@@ -3530,9 +3639,11 @@ const publicReviews =
 
 let reviewsExpanded = false;
 
+// Older review documents stored movieId as a string, newer ones as a
+// number. Include both so no reviews disappear during the transition.
 const reviewsQuery = query(
     collection(db, "reviews"),
-    where("movieId", "==", Number(movieId))
+    where("movieId", "in", [Number(movieId), String(movieId)])
 );
 onSnapshot(reviewsQuery, (snapshot) => {
 
@@ -3554,12 +3665,21 @@ onSnapshot(reviewsQuery, (snapshot) => {
     }
 
     let count = 0;
+    let ratingTotal = 0;
+    let ratingCount = 0;
 
     snapshot.forEach((reviewDocument) => {
 
         count++;
 
         const reviewData = reviewDocument.data();
+
+        const numericRating = Number(reviewData.rating);
+
+        if (Number.isFinite(numericRating) && numericRating > 0) {
+            ratingTotal += numericRating;
+            ratingCount++;
+        }
 
         const reviewCard = document.createElement("div");
 
@@ -3569,18 +3689,30 @@ onSnapshot(reviewsQuery, (snapshot) => {
             reviewCard.classList.add("extra-review");
         }
 
+        // Reviews are public user-generated content: escape every value
+        // before it is interpolated into markup.
+        const userName = String(reviewData.userName || "Movie Fan");
+        const avatarUrl = reviewData.userPhoto
+            || `https://ui-avatars.com/api/?name=${encodeURIComponent(userName)}`;
+        const reviewBody = escapeHtml(String(reviewData.review || ""))
+            .replace(/\n/g, "<br>");
+        const likeCount = Number(reviewData.likeCount) || 0;
+        const dislikeCount = Number(reviewData.dislikeCount) || 0;
+        const reviewId = escapeHtml(reviewDocument.id);
+        const reviewUserId = escapeHtml(reviewData.userId || "");
+
         const isMyReview =
             auth.currentUser &&
-            auth.currentUser.email === reviewData.userEmail;
+            auth.currentUser.uid === reviewData.userId;
 
        reviewCard.innerHTML = `
     <div class="review-user-header">
 
         <img
-            src="${reviewData.userPhoto || 'https://ui-avatars.com/api/?name=' + encodeURIComponent(reviewData.userName)}"
+            src="${escapeHtml(avatarUrl)}"
+            data-fallback="${FALLBACK_AVATAR}"
             class="review-user-photo"
-            data-userid="${reviewData.userId}"
-            data-useremail="${reviewData.userEmail || ''}"
+            data-userid="${reviewUserId}"
             style="
                 width:48px;
                 height:48px;
@@ -3595,42 +3727,43 @@ onSnapshot(reviewsQuery, (snapshot) => {
 
            <h3
     class="review-user-name"
-    data-userid="${reviewData.userId || ''}"
-    data-useremail="${reviewData.userEmail || ''}"
+    data-userid="${reviewUserId}"
                 style="
                     cursor:pointer;
                     color:#ffd21c;
                     margin-bottom:5px;
                 "
             >
-                ${reviewData.userName}
+                ${escapeHtml(userName)}
             </h3>
 
-            <strong>⭐ ${reviewData.rating}/10</strong>
+            <strong>⭐ ${escapeHtml(String(reviewData.rating))}/10</strong>
 
         </div>
 
     </div>
 
-    <p>${reviewData.review}</p>
+    <p>${reviewBody}</p>
 
-    <div class="review-votes" data-review-id="${reviewDocument.id}">
+    <div class="review-votes" data-review-id="${reviewId}">
         <button class="vote-btn" data-vote="like">
-            👍 <span class="vote-count">${reviewData.likeCount || 0}</span>
+            👍 <span class="vote-count">${likeCount}</span>
         </button>
         <button class="vote-btn" data-vote="dislike">
-            👎 <span class="vote-count">${reviewData.dislikeCount || 0}</span>
+            👎 <span class="vote-count">${dislikeCount}</span>
         </button>
     </div>
 
     ${
         isMyReview
-        ? `<button class="delete-review" data-id="${reviewDocument.id}">
+        ? `<button class="delete-review" data-id="${reviewId}">
                 🗑️ Delete Review
            </button>`
         : ""
     }
 `;
+
+        bindImageFallbacks(reviewCard);
 
         publicReviews.appendChild(reviewCard);
 
@@ -3753,9 +3886,9 @@ onSnapshot(reviewsQuery, (snapshot) => {
             reviewCard.className = "review-card";
 
             reviewCard.innerHTML = `
-                <h3>${reviewData.userName}</h3>
-                <strong>⭐ ${reviewData.rating}/10</strong>
-                <p>${reviewData.review}</p>
+                <h3>${escapeHtml(reviewData.userName)}</h3>
+                <strong>⭐ ${escapeHtml(reviewData.rating)}/10</strong>
+                <p>${escapeHtml(reviewData.review)}</p>
                 <small style="display:block;margin-top:10px;color:#ffd21c;font-weight:bold;">
                     🍿 FLOP CORN Editorial Review
                 </small>
@@ -3766,6 +3899,8 @@ onSnapshot(reviewsQuery, (snapshot) => {
         });
 
     }
+
+    updateMovieMeter(ratingTotal, ratingCount);
 
 });
 
@@ -3968,16 +4103,20 @@ async function loadWatchProviders(movieId){
 
                 <div class="provider-info">
 
-                    <img src="https://image.tmdb.org/t/p/w92${provider.logo_path}">
+                    <img
+                        src="${escapeHtml(`https://image.tmdb.org/t/p/w92${provider.logo_path || ""}`)}"
+                        onerror="this.onerror=null;this.src='${FALLBACK_AVATAR}'"
+                    >
 
-                    <h3>${provider.provider_name}</h3>
+                    <h3>${escapeHtml(provider.provider_name)}</h3>
 
                 </div>
 
                <a
     class="watch-now"
-    href="${getProviderSearchLink(provider.provider_name, currentMovie.title)}"
-    target="_blank">
+    href="${escapeHtml(getProviderSearchLink(provider.provider_name, currentMovie.title))}"
+    target="_blank"
+    rel="noopener noreferrer">
 
     Watch
 
@@ -4060,19 +4199,22 @@ async function loadSimilarMovies(movieId){
 
         data.results.slice(0,8).forEach(movie=>{
 
+            const ratingValue = Number(movie.vote_average);
+
             container.innerHTML += `
 
                 <a
                     class="similar-card"
-                    href="movie.html?id=${movie.id}">
+                    href="movie.html?id=${escapeHtml(movie.id)}">
 
                     <img
-                        src="${IMAGE_URL}${movie.poster_path}"
-                        alt="${movie.title}">
+                        src="${escapeHtml(`${IMAGE_URL}${movie.poster_path || ""}`)}"
+                        alt="${escapeHtml(movie.title)}"
+                        onerror="this.onerror=null;this.src='${FALLBACK_AVATAR}'">
 
-                    <h3>${movie.title}</h3>
+                    <h3>${escapeHtml(movie.title)}</h3>
 
-                    <p>⭐ ${movie.vote_average.toFixed(1)}</p>
+                    <p>⭐ ${Number.isFinite(ratingValue) ? ratingValue.toFixed(1) : "N/A"}</p>
 
                 </a>
 
@@ -4116,9 +4258,12 @@ document.addEventListener("click", async (event)=>{
     if(!target) return;
 
   const userId = target.dataset.userid;
-const userEmail = target.dataset.useremail;
 
-await loadReviewerProfile(userId, userEmail);
+// Older reviews without a userId cannot be looked up safely (the old
+// fallback used the reviewer's email), so just ignore them.
+if (!userId) return;
+
+await loadReviewerProfile(userId);
 reviewerOverlay.classList.add("show");
 
 });
@@ -4142,32 +4287,38 @@ reviewerOverlay.addEventListener("click",(e)=>{
     }
 
 });
-       async function loadReviewerProfile(userId, userEmail){
+       async function loadReviewerProfile(userId) {
 
+    if (!userId) return;
 
-
-   let reviewsQuery;
-
-if (userId) {
-
-    reviewsQuery = query(
+    const reviewsQuery = query(
         collection(db, "reviews"),
         where("userId", "==", userId)
     );
 
-} else {
-
-    reviewsQuery = query(
-        collection(db, "reviews"),
-        where("userEmail", "==", userEmail)
-    );
-
-}
     const snapshot = await getDocs(reviewsQuery);
 
-    if(snapshot.empty){
-        return;
+    // Reset the popup first, so a reviewer with no reviews never shows the
+    // previous reviewer's details.
+    stopReviewerCollectionsListener();
+    applyAvatar(document.getElementById("reviewerPhoto"), null);
+    document.getElementById("reviewerName").textContent = "Reviewer";
+    document.getElementById("reviewCount").textContent = "0";
+    document.getElementById("averageRating").textContent = "0.0";
+    document.getElementById("recentReviews").innerHTML = "";
+
+    const reviewerCollectionsContainer =
+        document.getElementById("reviewerCollections");
+
+    if (reviewerCollectionsContainer) {
+        reviewerCollectionsContainer.innerHTML = `
+            <p class="collections-message">
+                No public collections yet.
+            </p>
+        `;
     }
+
+    if (snapshot.empty) return;
 
     let totalReviews = 0;
     let totalRating = 0;
@@ -4186,7 +4337,7 @@ if (userId) {
 
         totalReviews++;
 
-        totalRating += review.rating;
+        totalRating += Number(review.rating) || 0;
 
         recentReviews.push(review);
 
@@ -4200,11 +4351,13 @@ if (userId) {
 
     });
 
-    document.getElementById("reviewerPhoto").src =
-        firstReview.userPhoto || "";
+    applyAvatar(
+        document.getElementById("reviewerPhoto"),
+        firstReview.userPhoto
+    );
 
     document.getElementById("reviewerName").textContent =
-        firstReview.userName;
+        firstReview.userName || "Reviewer";
 
     document.getElementById("reviewCount").textContent =
         totalReviews;
@@ -4221,18 +4374,15 @@ if (userId) {
 
         recentContainer.innerHTML += `
             <div>
-                ⭐ ${review.rating}/10
+                ⭐ ${escapeHtml(String(review.rating))}/10
                 <br>
-                <strong>${review.movieTitle}</strong>
+                <strong>${escapeHtml(review.movieTitle || "Untitled movie")}</strong>
             </div>
         `;
 
     });
 
-    const reviewerCollectionsContainer =
-        document.getElementById("reviewerCollections");
-
-    const reviewerUserId = userId || firstReview.userId;
+    const reviewerUserId = userId;
 
     /* Stop any listener left over from a previously opened
        reviewer popup before starting this one. */
@@ -4275,25 +4425,28 @@ if (userId) {
                     const posterHTML = posters.length
                         ? posters.map((p) => `
                             <img
-                                src="${p ? POSTER_IMAGE_URL + p : "assets/images/flopcorn-logo.png"}"
+                                src="${escapeHtml(p ? POSTER_IMAGE_URL + p : FALLBACK_AVATAR)}"
+                                data-fallback="${FALLBACK_AVATAR}"
                                 alt=""
                             >
                           `).join("")
                         : `<div class="collection-cover-empty"><i class="fa-solid fa-film"></i></div>`;
 
                     return `
-                        <div class="collection-card" data-collection-id="${coll.id}">
+                        <div class="collection-card" data-collection-id="${escapeHtml(coll.id)}">
                             <div class="collection-cover cover-count-${Math.min(posters.length, 4)}">
                                 ${posterHTML}
                             </div>
                             <div class="collection-card-info">
-                                <strong>${coll.name}</strong>
+                                <strong>${escapeHtml(coll.name)}</strong>
                                 <span>${count} movie${count === 1 ? "" : "s"}</span>
                             </div>
                         </div>
                     `;
 
                 }).join("");
+
+                bindImageFallbacks(reviewerCollectionsContainer);
 
                 reviewerCollectionsContainer
                     .querySelectorAll(".collection-card")
@@ -4421,7 +4574,7 @@ trailerModal.onclick = (event) => {
 
         <img
             id="reviewerPhoto"
-            src=""
+            src="assets/images/flopcorn-logo.png"
             class="reviewer-photo"
             alt="Reviewer Photo"
         >

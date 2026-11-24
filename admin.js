@@ -7,84 +7,81 @@ import {
     collection,
     getDocs
 } from "./firebase.js";
-console.log("NEW ADMIN.JS LOADED");
-onAuthStateChanged(auth, async (user) => {
 
-    console.log("Step 1: Auth changed");
+import { escapeHtml } from "./collections.js";
 
-    if (!user) {
-        console.log("No user");
-        window.location.href = "index.html";
-        return;
-    }
-
-    console.log("Logged in:", user.uid);
-
-    const userRef = doc(db, "users", user.uid);
-    const userSnap = await getDoc(userRef);
-
-    console.log("User doc exists:", userSnap.exists());
-
-    if (!userSnap.exists()) {
-        window.location.href = "index.html";
-        return;
-    }
-
-    const userData = userSnap.data();
-    console.log(userData);
-
-   const adminEmails = [
+const ADMIN_EMAILS = [
     "patilsuman749@gmail.com",
     "fcbayernmunich2010@gmail.com"
 ];
 
-if (!adminEmails.includes(user.email)) {
-    console.log("Not admin");
-    window.location.href = "index.html";
-    return;
-}
-    
+const FALLBACK_AVATAR = "assets/images/flopcorn-logo.png";
 
-    console.log("Admin verified");
+onAuthStateChanged(auth, async (user) => {
 
-    document.getElementById("loading").style.display = "none";
-    document.getElementById("adminPanel").style.display = "block";
+    if (!user) {
+        window.location.href = "index.html";
+        return;
+    }
 
-    await loadUsers();
-    await loadReviewCount();
-    await loadMovieCount();
+    try {
+
+        const userRef = doc(db, "users", user.uid);
+        const userSnap = await getDoc(userRef);
+
+        if (!userSnap.exists() || !ADMIN_EMAILS.includes(user.email)) {
+            window.location.href = "index.html";
+            return;
+        }
+
+        document.getElementById("loading").style.display = "none";
+        document.getElementById("adminPanel").style.display = "block";
+
+        // Both dashboard numbers come from the same reviews collection.
+        await Promise.all([
+            loadUsers(),
+            loadReviewStats()
+        ]);
+
+    } catch (error) {
+
+        console.error("Admin setup failed:", error);
+        window.location.href = "index.html";
+
+    }
 
 });
-   
-  
-
 
 async function loadUsers() {
 
     const usersSnapshot = await getDocs(collection(db, "users"));
-
     const table = document.getElementById("usersTable");
 
     table.innerHTML = "";
 
-    document.getElementById("userCount").textContent =
-        usersSnapshot.size;
+    document.getElementById("userCount").textContent = usersSnapshot.size;
 
     usersSnapshot.forEach((userDoc) => {
 
         const user = userDoc.data();
 
+        const photoUrl = user.photoURL || FALLBACK_AVATAR;
+
+        // Usernames and emails are stored by users, so escape them before
+        // inserting them into the table.
         table.innerHTML += `
             <tr>
                 <td>
                     <img
-                        src="${user.photoURL || ""}"
-                        style="width:45px;height:45px;border-radius:50%;object-fit:cover;">
+                        src="${escapeHtml(photoUrl)}"
+                        onerror="this.onerror=null;this.src='${FALLBACK_AVATAR}'"
+                        style="width:45px;height:45px;border-radius:50%;object-fit:cover;"
+                    >
                 </td>
 
-                <td>${user.username || "-"}</td>
+                <td>${escapeHtml(user.username || "-")}</td>
 
-                <td>${user.email || "-"}</td>
+                <td>${escapeHtml(user.email || "-")}</td>
 
                 <td>-</td>
 
@@ -95,22 +92,12 @@ async function loadUsers() {
 
 }
 
-async function loadReviewCount() {
+async function loadReviewStats() {
 
-    const reviewsSnapshot = await getDocs(
-        collection(db, "reviews")
-    );
+    const reviewsSnapshot = await getDocs(collection(db, "reviews"));
 
     document.getElementById("reviewCount").textContent =
         reviewsSnapshot.size;
-
-}
-
-async function loadMovieCount() {
-
-    const reviewsSnapshot = await getDocs(
-        collection(db, "reviews")
-    );
 
     const uniqueMovies = new Set();
 
@@ -124,8 +111,7 @@ async function loadMovieCount() {
 
     });
 
-    document.getElementById("movieCount").textContent =
-        uniqueMovies.size;
+    document.getElementById("movieCount").textContent = uniqueMovies.size;
 
 }
 

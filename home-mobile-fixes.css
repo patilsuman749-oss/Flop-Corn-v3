@@ -110,3 +110,27 @@
         letter-spacing: .4px;
     }
 }
+
+/* The homepage navbar has nine links plus the account controls. Below
+   roughly 1450px they cannot fit on one line, so use the hamburger menu
+   instead of letting the navbar push the page sideways. */
+@media (max-width: 1450px) {
+    .navbar .nav-links {
+        display: none;
+    }
+}
+
+/* Keep the hamburger menu usable on short laptop screens. */
+.mobile-menu {
+    max-height: calc(100vh - var(--navbar-height) - 20px);
+    max-height: calc(100dvh - var(--navbar-height) - 20px);
+    overflow-y: auto;
+}
+
+/* The skeleton poster has min-height: 430px and aspect-ratio: 2/3.
+   Without an explicit width it sizes itself to ~287px, wider than the
+   grid column, which pushes the document sideways while cards load. */
+.loading-card {
+    width: 100%;
+    max-width: 100%;
+}

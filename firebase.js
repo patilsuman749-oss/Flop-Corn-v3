@@ -11,6 +11,7 @@ import {
     getAuth,
     GoogleAuthProvider,
     signInWithPopup,
+    signInWithCredential,
     signOut,
     onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/12.2.1/firebase-auth.js";
@@ -92,6 +93,22 @@ export {
 const provider =
     new GoogleAuthProvider();
 
+/*
+ * Native Android APK bridge:
+ * Google Sign-In is completed by Android's Google Sign-In SDK.
+ * The resulting ID token is exchanged with Firebase Web Auth here.
+ * Regular browsers continue using signInWithPopup().
+ */
+window.__flopCornGoogleLogin = async (idToken) => {
+    try {
+        const credential = GoogleAuthProvider.credential(idToken);
+        await signInWithCredential(auth, credential);
+    } catch (error) {
+        console.error("Native Google login / Firebase credential error:", error);
+        alert((error.code || "auth/error") + "\\n\\n" + error.message);
+    }
+};
+
 
 /* =====================================
    BUTTONS
@@ -107,19 +124,6 @@ const signInButton =
 
     document.getElementById(
         "loginButton"
-    );
-
-
-const reviewButton =
-
-    document.getElementById(
-        "writeReviewButton"
-    )
-
-    ||
-
-    document.getElementById(
-        "writeMovieReview"
     );
 
 
@@ -148,13 +152,13 @@ if (signInButton) {
 
             try {
 
-                await signInWithPopup(
-
-                    auth,
-
-                    provider
-
-                );
+                // Android WebView cannot reliably complete Firebase popup OAuth.
+                // Use the native Android Google Sign-In bridge when present.
+                if (window.AndroidGoogleAuth && window.AndroidGoogleAuth.signIn) {
+                    window.AndroidGoogleAuth.signIn();
+                } else {
+                    await signInWithPopup(auth, provider);
+                }
 
             }
 
@@ -209,43 +213,33 @@ onAuthStateChanged(
 
         if (user) {
 
+            // Build the avatar with DOM APIs so a photo URL can never be
+            // interpreted as markup, and fall back locally when it fails.
+            signInButton.replaceChildren();
 
-            signInButton.innerHTML = `
+            const avatar = document.createElement("img");
 
-                <img
+            avatar.alt = "Profile";
+            avatar.style.cssText =
+                "width:30px;height:30px;border-radius:50%;object-fit:cover;";
 
-                    src="${user.photoURL || ""}"
+            avatar.onerror = () => {
+                avatar.onerror = null;
+                avatar.src = "assets/images/flopcorn-logo.png";
+            };
 
-                    alt="Profile"
+            avatar.src = user.photoURL || "assets/images/flopcorn-logo.png";
 
-                    style="
-                        width:30px;
-                        height:30px;
-                        border-radius:50%;
-                        object-fit:cover;
-                    "
-
-                >
-
-            `;
+            signInButton.appendChild(avatar);
 
         }
 
 
         else {
 
-
             signInButton.innerHTML = `
-
-                <i
-                    class=
-                    "fa-brands fa-google"
-                ></i>
-
-                <span>
-                    Sign in
-                </span>
-
+                <i class="fa-brands fa-google"></i>
+                <span>Sign in</span>
             `;
 
         }
@@ -255,766 +249,3 @@ onAuthStateChanged(
 );
 
 
-/* =====================================
-   REVIEW BUTTON
-===================================== */
-
-if (reviewButton) {
-
-    reviewButton.addEventListener(
-
-        "click",
-
-        () => {
-
-
-            if (!auth.currentUser) {
-
-                alert(
-
-                    "Please sign in with Google first 🍿"
-
-                );
-
-                return;
-
-            }
-
-        }
-
-    );
-
-}
-
-
-/* =====================================
-   SAVE PUBLIC MOVIE REVIEW 🍿
-===================================== */
-
-const submitReviewButton =
-
-    document.getElementById(
-        "submitReview"
-    );
-
-
-if (submitReviewButton) {
-
-
-    submitReviewButton.addEventListener(
-
-        "click",
-
-        async () => {
-
-
-            if (!auth.currentUser) {
-
-                alert(
-
-                    "Please sign in with Google first 🍿"
-
-                );
-
-                return;
-
-            }
-
-
-            const ratingInput =
-
-                document.getElementById(
-                    "userRating"
-                );
-
-
-            const reviewInput =
-
-                document.getElementById(
-                    "userReview"
-                );
-
-
-            const rating =
-
-                Number(
-                    ratingInput.value
-                );
-
-
-            const reviewText =
-
-                reviewInput
-                .value
-                .trim();
-
-
-            if (
-                rating < 1 ||
-                rating > 10
-            ) {
-
-                alert(
-
-                    "Please give a rating from 1 to 10 ⭐"
-
-                );
-
-                return;
-
-            }
-
-
-            if (
-                reviewText === ""
-            ) {
-
-                alert(
-
-                    "Please write your review 🍿"
-
-                );
-
-                return;
-
-            }
-
-
-            const movieId =
-
-                new URLSearchParams(
-
-                    window.location.search
-
-                ).get("id");
-
-
-            /* GET CUSTOM USERNAME */
-
-            let flopCornUsername =
-
-                auth.currentUser
-                .displayName
-
-                ||
-
-                "Movie Fan";
-
-
-            try {
-
-
-                const userProfile =
-
-                    await getDoc(
-
-                        doc(
-
-                            db,
-
-                            "users",
-
-                            auth.currentUser.uid
-
-                        )
-
-                    );
-
-
-                if (
-
-                    userProfile.exists()
-
-                    &&
-
-                    userProfile
-                    .data()
-                    .username
-
-                ) {
-
-
-                    flopCornUsername =
-
-                        userProfile
-                        .data()
-                        .username;
-
-                }
-
-            }
-
-
-            catch (error) {
-
-                console.error(
-
-                    "Username loading error:",
-
-                    error
-
-                );
-
-            }
-
-
-            /* SAVE REVIEW */
-
-            try {
-
-
-                await addDoc(
-
-                    collection(
-
-                        db,
-
-                        "reviews"
-
-                    ),
-
-                    {
-
-                        movieId:
-                            movieId,
-
-                        rating:
-                            rating,
-
-                        review:
-                            reviewText,
-
-                        userName:
-                            flopCornUsername,
-
-                        userId:
-                            auth
-                            .currentUser
-                            .uid,
-
-                        createdAt:
-                            serverTimestamp()
-
-                    }
-
-                );
-
-
-                alert(
-
-                    "Your review is now public! 🍿🔥"
-
-                );
-
-
-                ratingInput.value =
-                    "";
-
-
-                reviewInput.value =
-                    "";
-
-            }
-
-
-            catch (error) {
-
-
-                console.error(
-
-                    "Review saving error:",
-
-                    error
-
-                );
-
-
-                alert(
-
-                    "Review could not be saved.\n\n"
-
-                    +
-
-                    error.message
-
-                );
-
-            }
-
-        }
-
-    );
-
-}
-
-
-/* =====================================
-   SHOW PUBLIC REVIEWS 🍿
-===================================== */
-
-const publicReviews =
-
-    document.getElementById(
-        "publicReviews"
-    );
-
-
-if (publicReviews) {
-
-
-    const movieId =
-
-        new URLSearchParams(
-
-            window.location.search
-
-        ).get("id");
-
-
-    const reviewsQuery =
-
-        query(
-
-            collection(
-
-                db,
-
-                "reviews"
-
-            ),
-
-            where(
-
-                "movieId",
-
-                "==",
-
-                movieId
-
-            )
-
-        );
-
-
-    onSnapshot(
-
-        reviewsQuery,
-
-        (snapshot) => {
-
-
-            publicReviews.innerHTML =
-                "";
-
-
-            let totalRating =
-                0;
-
-
-            let reviewCount =
-                0;
-
-
-            if (
-                snapshot.empty
-            ) {
-
-
-                publicReviews.innerHTML = `
-
-                    <p>
-
-                        No reviews yet.
-                        Be the first to review!
-
-                    </p>
-
-                `;
-
-            }
-
-
-            else {
-
-
-                snapshot.forEach(
-
-                    (
-                        reviewDocument
-                    ) => {
-
-
-                        const review =
-
-                            reviewDocument
-                            .data();
-
-
-                        totalRating +=
-
-                            Number(
-
-                                review.rating
-
-                            );
-
-
-                        reviewCount++;
-
-
-                        const canDelete =
-
-                            auth.currentUser
-
-                            &&
-
-                            auth
-                            .currentUser
-                            .uid
-
-                            ===
-
-                            review.userId;
-
-
-                        publicReviews
-                        .innerHTML += `
-
-
-                            <div
-
-                                class=
-                                "public-review-card"
-
-                            >
-
-
-                                <strong>
-
-                                    ${
-
-                                        review
-                                        .userName
-
-                                        ||
-
-                                        "Movie Fan"
-
-                                    }
-
-                                </strong>
-
-
-                                <div
-
-                                    class=
-                                    "public-review-rating"
-
-                                >
-
-                                    ⭐
-
-                                    ${review.rating}/10
-
-                                </div>
-
-
-                                <p>
-
-                                    ${review.review}
-
-                                </p>
-
-
-                                ${
-
-                                    canDelete
-
-                                    ?
-
-                                    `
-
-                                    <button
-
-                                        class=
-                                        "delete-review-button"
-
-                                        data-review-id=
-                                        "${reviewDocument.id}"
-
-                                    >
-
-                                        🗑️ Delete Review
-
-                                    </button>
-
-                                    `
-
-                                    :
-
-                                    ""
-
-                                }
-
-
-                            </div>
-
-                        `;
-
-                    }
-
-                );
-
-            }
-
-
-            /* DELETE REVIEW */
-
-            document
-
-            .querySelectorAll(
-
-                ".delete-review-button"
-
-            )
-
-            .forEach(
-
-                (button) => {
-
-
-                    button
-                    .addEventListener(
-
-                        "click",
-
-                        async () => {
-
-
-                            const confirmed =
-
-                                confirm(
-
-                                    "Are you sure you want to delete this review?"
-
-                                );
-
-
-                            if (
-                                !confirmed
-                            ) {
-
-                                return;
-
-                            }
-
-
-                            try {
-
-
-                                await deleteDoc(
-
-                                    doc(
-
-                                        db,
-
-                                        "reviews",
-
-                                        button
-                                        .dataset
-                                        .reviewId
-
-                                    )
-
-                                );
-
-                            }
-
-
-                            catch (
-                                error
-                            ) {
-
-
-                                console.error(
-
-                                    "Delete review error:",
-
-                                    error
-
-                                );
-
-
-                                alert(
-
-                                    "Review could not be deleted."
-
-                                );
-
-                            }
-
-                        }
-
-                    );
-
-                }
-
-            );
-
-
-            /* =====================================
-               UPDATE FLOP CORN METER
-            ===================================== */
-
-
-            const meterScore =
-
-                document.getElementById(
-
-                    "meterScore"
-
-                );
-
-
-            const meterFill =
-
-                document.getElementById(
-
-                    "meterFill"
-
-                );
-
-
-            const meterVerdict =
-
-                document.getElementById(
-
-                    "meterVerdict"
-
-                );
-
-
-            if (
-
-                meterScore
-
-                &&
-
-                meterFill
-
-                &&
-
-                meterVerdict
-
-            ) {
-
-
-                if (
-                    reviewCount > 0
-                ) {
-
-
-                    const average =
-
-                        totalRating
-
-                        /
-
-                        reviewCount;
-
-
-                    meterScore
-                    .textContent =
-
-                        average
-                        .toFixed(1);
-
-
-                    meterFill
-                    .style
-                    .width =
-
-                        (
-                            average
-                            *
-                            10
-                        )
-
-                        +
-
-                        "%";
-
-
-                    if (
-
-                        average >= 7
-
-                    ) {
-
-
-                        meterVerdict
-                        .textContent =
-
-                            "🔥 GO FOR IT";
-
-                    }
-
-
-                    else if (
-
-                        average >= 5
-
-                    ) {
-
-
-                        meterVerdict
-                        .textContent =
-
-                            "🍿 TIMEPASS";
-
-                    }
-
-
-                    else {
-
-
-                        meterVerdict
-                        .textContent =
-
-                            "❌ SKIP IT";
-
-                    }
-
-                }
-
-
-                else {
-
-
-                    meterScore
-                    .textContent =
-
-                        "0.0";
-
-
-                    meterFill
-                    .style
-                    .width =
-
-                        "0%";
-
-
-                    meterVerdict
-                    .textContent =
-
-                        "No reviews yet";
-
-                }
-
-            }
-
-        }
-
-    );
-
-}

@@ -26,3 +26,9 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 }
+
+
+dependencies {
+    // Native Google Sign-In supplies an ID token to the Firebase Web SDK in the WebView.
+    implementation 'com.google.android.gms:play-services-auth:21.3.0'
+}

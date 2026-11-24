@@ -24,6 +24,7 @@ import {
     collectionMoviesArray,
     removeMovieFromCollection,
     renderCollectionCardHTML,
+    escapeHtml,
     POSTER_IMAGE_URL
 } from "./collections.js";
 
@@ -355,12 +356,14 @@ function displayMovies(
 
                     <img
 
-                        src="${IMAGE_URL}${movie.poster_path}"
+                        src="${escapeHtml(`${IMAGE_URL}${movie.poster_path || ""}`)}"
 
-                        alt="${movie.title} movie poster"
+                        alt="${escapeHtml(movie.title)} movie poster"
 
                         loading="lazy"
                         decoding="async"
+
+                        onerror="this.onerror=null;this.src='assets/images/flopcorn-logo.png'"
 
                     >
 
@@ -391,7 +394,7 @@ function displayMovies(
 
                     <h3>
 
-                        ${movie.title}
+                        ${escapeHtml(movie.title)}
 
                     </h3>
 
@@ -491,6 +494,17 @@ let searchTimer;
 
 const flopcornRatingsByMovieId = {};
 
+const topRatedMovies =
+    document.getElementById("topRatedMovies");
+
+const topRoastedMovies =
+    document.getElementById("topRoastedMovies");
+
+/*
+ * All homepage widgets use the same reviews snapshot. Previously three
+ * independent full-collection listeners downloaded the same documents
+ * and recomputed the same totals.
+ */
 onSnapshot(
     collection(db, "reviews"),
     (snapshot) => {
@@ -500,14 +514,23 @@ onSnapshot(
         }
 
         const totals = {};
+        const movieRatings = {};
+
+        let overallRatingTotal = 0;
+        let overallReviewCount = 0;
 
         snapshot.forEach((reviewDocument) => {
 
             const review = reviewDocument.data();
 
-            if (!review.movieId || !review.rating) {
+            const ratingValue = Number(review.rating);
+
+            if (!review.movieId || !Number.isFinite(ratingValue) || ratingValue <= 0) {
                 return;
             }
+
+            overallRatingTotal += ratingValue;
+            overallReviewCount++;
 
             if (!totals[review.movieId]) {
                 totals[review.movieId] = {
@@ -516,8 +539,27 @@ onSnapshot(
                 };
             }
 
-            totals[review.movieId].total += Number(review.rating);
+            totals[review.movieId].total += ratingValue;
             totals[review.movieId].count++;
+
+            // The Top Rated / Top Roasted cards need a title and poster.
+            // Older reviews written before those fields existed are skipped.
+            if (review.movieTitle) {
+
+                if (!movieRatings[review.movieId]) {
+                    movieRatings[review.movieId] = {
+                        id: review.movieId,
+                        title: String(review.movieTitle),
+                        poster: review.moviePoster || "",
+                        totalRating: 0,
+                        reviewCount: 0
+                    };
+                }
+
+                movieRatings[review.movieId].totalRating += ratingValue;
+                movieRatings[review.movieId].reviewCount++;
+
+            }
 
         });
 
@@ -529,11 +571,86 @@ onSnapshot(
             };
         }
 
+        updateHomepageMeter(overallRatingTotal, overallReviewCount);
+
+        const rankedMovies = Object.values(movieRatings).map((movie) => {
+            movie.averageRating = movie.totalRating / movie.reviewCount;
+            return movie;
+        });
+
+        if (topRatedMovies) {
+
+            displayTopRatedMovies(
+                [...rankedMovies]
+                    .sort((a, b) =>
+                        b.averageRating - a.averageRating ||
+                        b.reviewCount - a.reviewCount
+                    )
+                    .slice(0, 10)
+            );
+
+        }
+
+        if (topRoastedMovies) {
+
+            displayTopRoastedMovies(
+                [...rankedMovies]
+                    .sort((a, b) =>
+                        a.averageRating - b.averageRating ||
+                        b.reviewCount - a.reviewCount
+                    )
+                    .slice(0, 10)
+            );
+
+        }
+
     },
     (error) => {
-        console.error("Flop Corn ratings error:", error);
+        console.error("Flop Corn reviews error:", error);
+
+        [topRatedMovies, topRoastedMovies].forEach((container) => {
+            if (container) {
+                container.innerHTML = `
+                    <p class="search-message">
+                        Movie ratings could not load.
+                    </p>
+                `;
+            }
+        });
+
     }
 );
+
+
+function updateHomepageMeter(totalRating, reviewCount) {
+
+    const meterScore = document.getElementById("meterScore");
+    const meterFill = document.getElementById("meterFill");
+    const meterVerdict = document.getElementById("meterVerdict");
+
+    if (!meterScore || !meterFill || !meterVerdict) {
+        return;
+    }
+
+    if (reviewCount === 0) {
+        meterScore.textContent = "0.0";
+        meterFill.style.width = "0%";
+        meterVerdict.textContent = "No reviews yet";
+        return;
+    }
+
+    const average = totalRating / reviewCount;
+
+    meterScore.textContent = average.toFixed(1);
+    meterFill.style.width = `${average * 10}%`;
+    meterVerdict.textContent =
+        average >= 7
+            ? "🔥 GO FOR IT"
+            : average >= 5
+                ? "🍿 TIMEPASS"
+                : "❌ SKIP IT";
+
+}
 
 
 /* =========================================
@@ -728,15 +845,16 @@ function renderTrendingQuickList(movies) {
     trendingQuickList.innerHTML = movies
         .map(
             (movie) => `
-                <button class="trending-item" data-id="${movie.id}">
+                <button class="trending-item" data-id="${escapeHtml(movie.id)}">
                     <img
-                        src="${IMAGE_URL}${movie.poster_path}"
-                        alt="${movie.title}"
+                        src="${escapeHtml(`${IMAGE_URL}${movie.poster_path || ""}`)}"
+                        alt="${escapeHtml(movie.title)}"
                         loading="lazy"
                         decoding="async"
+                        onerror="this.onerror=null;this.src='assets/images/flopcorn-logo.png'"
                     >
                     <div class="trending-info">
-                        <div class="trending-title">${movie.title}</div>
+                        <div class="trending-title">${escapeHtml(movie.title)}</div>
                         <div class="trending-rating">
                             <i class="fa-solid fa-star"></i>
                             ${movie.vote_average ? movie.vote_average.toFixed(1) : "N/A"}
@@ -980,10 +1098,11 @@ function displaySearchResultMovies(movies, container) {
         movieCard.innerHTML = `
             <div class="movie-poster">
                 <img
-                    src="${IMAGE_URL}${movie.poster_path}"
-                    alt="${movie.title} movie poster"
+                    src="${escapeHtml(`${IMAGE_URL}${movie.poster_path || ""}`)}"
+                    alt="${escapeHtml(movie.title)} movie poster"
                     loading="lazy"
                         decoding="async"
+                    onerror="this.onerror=null;this.src='assets/images/flopcorn-logo.png'"
                 >
                 <div class="movie-rating">
                     <i class="fa-solid fa-star"></i>
@@ -996,7 +1115,7 @@ function displaySearchResultMovies(movies, container) {
                 </div>
             </div>
             <div class="movie-info">
-                <h3>${movie.title}</h3>
+                <h3>${escapeHtml(movie.title)}</h3>
                 <div class="movie-details">
                     <span>${movieYear}</span>
                     <span class="movie-genre">${movieGenre}</span>
@@ -1158,42 +1277,41 @@ const writeReviewButton =
     );
 
 
-writeReviewButton.addEventListener("click", () => {
+if (writeReviewButton) {
 
-    const user = auth.currentUser;
+    writeReviewButton.addEventListener("click", (event) => {
 
-if (!user) {
+        if (!auth.currentUser) {
 
-    profileWatchlist.innerHTML = `
+            event.preventDefault();
 
-        <p class="watchlist-message">
+            alert("Sign in with Google to write a movie review 🍿");
 
-            Please sign in to view your Watchlist 🍿
+            loginButton?.click();
 
-        </p>
+            return;
 
-    `;
+        }
 
-    return;
+        // Signed-in users go to the movie sections where they can pick a
+        // movie and open its review form.
+        window.location.href = "#trending";
+
+    });
 
 }
 
-    if (!user) {
-        alert("Sign in with Google to write a movie review 🍿");
-        return;
-    }
+if (joinCommunityButton) {
 
-window.location.href = "#trending";
+    joinCommunityButton.addEventListener("click", () => {
+        if (auth.currentUser) {
+            alert("You are already part of the Flop Corn community 🍿");
+        } else {
+            loginButton?.click();
+        }
+    });
 
-});
-
-joinCommunityButton.addEventListener("click", () => {
-    if (auth.currentUser) {
-        alert("You are already part of the Flop Corn community 🍿");
-    } else {
-        loginButton.click();
-    }
-});
+}
 
 
 
@@ -1321,6 +1439,23 @@ const profileMenuName = document.getElementById("profileMenuName");
 const profileMenuEmail = document.getElementById("profileMenuEmail");
 const profileSignOutButton = document.getElementById("profileSignOutButton");
 const adminButton = document.getElementById("adminButton");
+
+const FALLBACK_AVATAR = "assets/images/flopcorn-logo.png";
+
+function applyAvatar(image, url) {
+
+    if (!image) {
+        return;
+    }
+
+    image.onerror = () => {
+        image.onerror = null;
+        image.src = FALLBACK_AVATAR;
+    };
+
+    image.src = url || FALLBACK_AVATAR;
+
+}
 if (adminButton) {
     adminButton.addEventListener("click", () => {
         window.location.href = "admin.html";
@@ -1346,8 +1481,7 @@ loginButton.onclick = function (event) {
     profileMenuEmail.textContent =
         user.email || "";
 
-    profileMenuPhoto.src =
-        user.photoURL || "assets/images/flopcorn-logo.png";
+    applyAvatar(profileMenuPhoto, user.photoURL);
 
     profileMenu.classList.toggle("show");
 
@@ -1406,8 +1540,7 @@ if (myProfileButton && fullProfileOverlay) {
 
         if (!user) return;
 
-        fullProfilePhoto.src =
-            user.photoURL || "assets/images/flopcorn-logo.png";
+        applyAvatar(fullProfilePhoto, user.photoURL);
 
         
 
@@ -1456,124 +1589,6 @@ if (fullProfileOverlay) {
     /* =========================================
    TOP RATED ON FLOP CORN 🏆
 ========================================= */
-
-const topRatedMovies =
-    document.getElementById("topRatedMovies");
-
-if (topRatedMovies) {
-
-    onSnapshot(
-        collection(db, "reviews"),
-
-        (snapshot) => {
-
-            const movieRatings = {};
-
-            snapshot.forEach((reviewDocument) => {
-
-                const review =
-                    reviewDocument.data();
-
-                if (
-                    !review.movieId ||
-                    !review.movieTitle ||
-                    !review.rating
-                ) {
-                    return;
-                }
-
-                const movieId =
-                    review.movieId;
-
-                if (!movieRatings[movieId]) {
-
-                    movieRatings[movieId] = {
-
-                        id: movieId,
-
-                        title:
-                            review.movieTitle,
-
-                        poster:
-                            review.moviePoster || "",
-
-                        totalRating: 0,
-
-                        reviewCount: 0
-
-                    };
-
-                }
-
-                movieRatings[movieId]
-                    .totalRating +=
-                    Number(review.rating);
-
-                movieRatings[movieId]
-                    .reviewCount++;
-
-            });
-
-
-            const rankedMovies =
-
-                Object.values(movieRatings)
-
-                .map((movie) => {
-
-                    movie.averageRating =
-
-                        movie.totalRating /
-
-                        movie.reviewCount;
-
-                    return movie;
-
-                })
-
-                .sort(
-
-                    (a, b) =>
-
-                        b.averageRating -
-
-                        a.averageRating
-
-                )
-
-                .slice(0, 10);
-
-
-            displayTopRatedMovies(
-                rankedMovies
-            );
-
-        },
-
-        (error) => {
-
-            console.error(
-                "Top-rated movies error:",
-                error
-            );
-
-            topRatedMovies.innerHTML = `
-
-                <p class="search-message">
-
-                    Top-rated movies could
-                    not load.
-
-                </p>
-
-            `;
-
-        }
-
-    );
-
-}
-
 
 /* DISPLAY TOP-RATED MOVIES */
 
@@ -1642,12 +1657,14 @@ function displayTopRatedMovies(
 
                     <img
 
-                        src="${posterImage}"
+                        src="${escapeHtml(posterImage)}"
 
-                        alt="${movie.title}"
+                        alt="${escapeHtml(movie.title)} movie poster"
 
                         loading="lazy"
                         decoding="async"
+
+                        onerror="this.onerror=null;this.src='assets/images/flopcorn-logo.png'"
 
                     >
 
@@ -1684,7 +1701,7 @@ function displayTopRatedMovies(
                     <h3>
 
                         ${index + 1}.
-                        ${movie.title}
+                        ${escapeHtml(movie.title)}
 
                     </h3>
 
@@ -1756,124 +1773,6 @@ function displayTopRatedMovies(
    TOP ROASTED MOVIES 🔥
 ========================================= */
 
-const topRoastedMovies =
-    document.getElementById("topRoastedMovies");
-
-if (topRoastedMovies) {
-
-    onSnapshot(
-        collection(db, "reviews"),
-
-        (snapshot) => {
-
-            const movieRatings = {};
-
-            snapshot.forEach((reviewDocument) => {
-
-                const review =
-                    reviewDocument.data();
-
-                if (
-                    !review.movieId ||
-                    !review.movieTitle ||
-                    !review.rating
-                ) {
-                    return;
-                }
-
-                const movieId =
-                    review.movieId;
-
-                if (!movieRatings[movieId]) {
-
-                    movieRatings[movieId] = {
-
-                        id: movieId,
-
-                        title:
-                            review.movieTitle,
-
-                        poster:
-                            review.moviePoster || "",
-
-                        totalRating: 0,
-
-                        reviewCount: 0
-
-                    };
-
-                }
-
-                movieRatings[movieId]
-                    .totalRating +=
-                    Number(review.rating);
-
-                movieRatings[movieId]
-                    .reviewCount++;
-
-            });
-
-
-            const roastedMovies =
-
-                Object.values(movieRatings)
-
-                .map((movie) => {
-
-                    movie.averageRating =
-
-                        movie.totalRating /
-
-                        movie.reviewCount;
-
-                    return movie;
-
-                })
-
-                .sort(
-
-                    (a, b) =>
-
-                        a.averageRating -
-
-                        b.averageRating
-
-                )
-
-                .slice(0, 10);
-
-
-            displayTopRoastedMovies(
-                roastedMovies
-            );
-
-        },
-
-        (error) => {
-
-            console.error(
-                "Top-roasted movies error:",
-                error
-            );
-
-            topRoastedMovies.innerHTML = `
-
-                <p class="search-message">
-
-                    Top-roasted movies could
-                    not load.
-
-                </p>
-
-            `;
-
-        }
-
-    );
-
-}
-
-
 /* DISPLAY TOP-ROASTED MOVIES */
 
 function displayTopRoastedMovies(
@@ -1941,12 +1840,14 @@ function displayTopRoastedMovies(
 
                     <img
 
-                        src="${posterImage}"
+                        src="${escapeHtml(posterImage)}"
 
-                        alt="${movie.title}"
+                        alt="${escapeHtml(movie.title)} movie poster"
 
                         loading="lazy"
                         decoding="async"
+
+                        onerror="this.onerror=null;this.src='assets/images/flopcorn-logo.png'"
 
                     >
 
@@ -1983,7 +1884,7 @@ function displayTopRoastedMovies(
                     <h3>
 
                         ${index + 1}.
-                        ${movie.title}
+                        ${escapeHtml(movie.title)}
 
                     </h3>
 
@@ -2166,13 +2067,22 @@ function loadUserWatchlist() {
                         "assets/images/flopcorn-logo.png";
 
 
+                    const ratingValue = Number(movie.movieRating);
+
+                    const ratingLabel = Number.isFinite(ratingValue)
+                        ? ratingValue.toFixed(1)
+                        : "N/A";
+
+
                     watchlistMovie.innerHTML = `
 
                         <img
 
-                            src="${posterImage}"
+                            src="${escapeHtml(posterImage)}"
 
-                            alt="${movie.movieTitle}"
+                            alt="${escapeHtml(movie.movieTitle || "Movie poster")}"
+
+                            onerror="this.onerror=null;this.src='assets/images/flopcorn-logo.png'"
 
                         >
 
@@ -2181,7 +2091,7 @@ function loadUserWatchlist() {
 
                             <strong>
 
-                                ${movie.movieTitle}
+                                ${escapeHtml(movie.movieTitle || "Untitled movie")}
 
                             </strong>
 
@@ -2190,9 +2100,7 @@ function loadUserWatchlist() {
 
                                 ⭐
 
-                                ${Number(
-                                    movie.movieRating
-                                ).toFixed(1)}
+                                ${ratingLabel}
 
                             </span>
 
@@ -2543,18 +2451,19 @@ function renderCollectionDetail(coll) {
 
     collectionDetailMovies.innerHTML = movies.map((movie) => `
 
-        <div class="collection-detail-movie" data-movie-id="${movie.movieId}">
+        <div class="collection-detail-movie" data-movie-id="${escapeHtml(movie.movieId)}">
 
             <img
-                src="${movie.poster
+                src="${escapeHtml(movie.poster
                     ? POSTER_IMAGE_URL + movie.poster
-                    : "assets/images/flopcorn-logo.png"}"
-                alt="${movie.title}"
+                    : "assets/images/flopcorn-logo.png")}"
+                alt="${escapeHtml(movie.title || "Movie poster")}"
+                onerror="this.onerror=null;this.src='assets/images/flopcorn-logo.png'"
             >
 
             <button
                 class="remove-movie-button"
-                data-remove-movie-id="${movie.movieId}"
+                data-remove-movie-id="${escapeHtml(movie.movieId)}"
                 title="Remove from collection"
             >
                 ×
@@ -4413,58 +4322,65 @@ function showCalendarMovies(
    PREVIOUS MONTH
 ========================================= */
 
-previousMonth.addEventListener(
+function changeCalendarMonth(offset) {
 
-    "click",
+    // Always move from the first of the month. Calling setMonth() on the
+    // 29th-31st makes JavaScript overflow into the following month (for
+    // example 31 March -> 1 May instead of April).
+    calendarDate.setDate(1);
 
-    function () {
+    calendarDate.setMonth(
+
+        calendarDate.getMonth()
+
+        +
+
+        offset
+
+    );
 
 
-        calendarDate.setMonth(
+    createMovieCalendar();
 
-            calendarDate.getMonth()
-
-            -
-
-            1
-
-        );
+}
 
 
-        createMovieCalendar();
+if (previousMonth) {
 
-    }
+    previousMonth.addEventListener(
 
-);
+        "click",
+
+        function () {
+
+            changeCalendarMonth(-1);
+
+        }
+
+    );
+
+}
 
 
 /* =========================================
    NEXT MONTH
 ========================================= */
 
-nextMonth.addEventListener(
+if (nextMonth) {
 
-    "click",
+    nextMonth.addEventListener(
 
-    function () {
+        "click",
 
+        function () {
 
-        calendarDate.setMonth(
+            changeCalendarMonth(1);
 
-            calendarDate.getMonth()
+        }
 
-            +
+    );
 
-            1
-
-        );
-
-
-        createMovieCalendar();
-
-    }
-
-);
+}
 
 
 /* START CALENDAR */
