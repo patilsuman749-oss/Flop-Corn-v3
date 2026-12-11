@@ -2332,6 +2332,7 @@ import {
 currentMovie = movie;
 setupBookMyShow(movie.title);
 updateWatchlistButton();
+renderEditorialReviews();
                 const castInformation =
 
                     await castResponse.json();
@@ -3352,7 +3353,15 @@ cancelReview.addEventListener("click", () => {
 
 });
 
+let reviewSubmitInProgress = false;
+
 submitReview.addEventListener("click", async () => {
+
+    // Guard against a double click or a duplicated click listener creating
+    // two review documents from one submission.
+    if (reviewSubmitInProgress) {
+        return;
+    }
 
     if (!auth.currentUser) {
         alert("Please sign in with Google first 🍿");
@@ -3385,9 +3394,35 @@ submitReview.addEventListener("click", async () => {
         return;
     }
 
+    reviewSubmitInProgress = true;
     submitReview.disabled = true;
 
     try {
+
+        // Allow only one review per user per movie. This blocks the
+        // double-submits that created duplicate documents in the past.
+        const existingReviews = await getDocs(
+            query(
+                collection(db, "reviews"),
+                where("userId", "==", auth.currentUser.uid)
+            )
+        );
+
+        const alreadyReviewed = existingReviews.docs.some(
+            (reviewDocument) =>
+                String(reviewDocument.data().movieId) ===
+                String(currentMovie.id)
+        );
+
+        if (alreadyReviewed) {
+
+            alert(
+                "You've already reviewed this movie. Delete your existing review first if you want to post a new one. 🍿"
+            );
+
+            return;
+
+        }
 
         // Prefer the user's Flop Corn username over their Google name.
         let userName = auth.currentUser.displayName || "Movie Fan";
@@ -3437,6 +3472,7 @@ submitReview.addEventListener("click", async () => {
 
     } finally {
 
+        reviewSubmitInProgress = false;
         submitReview.disabled = false;
 
     }
@@ -3502,7 +3538,9 @@ Action: [
 
 "Packed with excitement, stylish direction and breathtaking moments.",
 
-"An adrenaline-filled blockbuster that delivers exactly what fans expect."
+"An adrenaline-filled blockbuster that delivers exactly what fans expect.",
+
+"High-octane set pieces and solid pacing make this a must-watch for action fans."
 
 ],
 
@@ -3516,7 +3554,9 @@ Adventure: [
 
 "An entertaining ride suitable for all audiences.",
 
-"Adventure lovers will definitely enjoy this one."
+"Adventure lovers will definitely enjoy this one.",
+
+"A grand-scale adventure that balances spectacle with genuine heart."
 
 ],
 
@@ -3530,7 +3570,9 @@ Comedy: [
 
 "The humour lands perfectly and keeps the audience smiling.",
 
-"One of the most enjoyable comedy films in recent times."
+"One of the most enjoyable comedy films in recent times.",
+
+"A cheerful crowd-pleaser with plenty of rewatchable moments."
 
 ],
 
@@ -3544,7 +3586,9 @@ Drama: [
 
 "A touching story that stays with you after the credits.",
 
-"Excellent character development throughout."
+"Excellent character development throughout.",
+
+"Quiet, powerful moments elevate this into something truly memorable."
 
 ],
 
@@ -3558,7 +3602,9 @@ Horror: [
 
 "The tension builds perfectly throughout the film.",
 
-"Horror fans won't be disappointed."
+"Horror fans won't be disappointed.",
+
+"A chilling ride with atmosphere that lingers long after the film ends."
 
 ],
 
@@ -3572,7 +3618,9 @@ Romance: [
 
 "The emotional connection feels genuine.",
 
-"A satisfying romance with memorable performances."
+"A satisfying romance with memorable performances.",
+
+"A sweet, sincere story that will leave you smiling."
 
 ],
 
@@ -3586,7 +3634,9 @@ Thriller: [
 
 "A gripping thriller that rarely slows down.",
 
-"One twist after another makes this highly entertaining."
+"One twist after another makes this highly entertaining.",
+
+"Sharp writing and relentless tension make this impossible to pause."
 
 ],
 
@@ -3600,7 +3650,9 @@ default: [
 
 "An enjoyable experience that delivers on expectations.",
 
-"Definitely worth adding to your watchlist."
+"Definitely worth adding to your watchlist.",
+
+"A solid watch with enough memorable moments to recommend it."
 
 ]
 
@@ -3634,6 +3686,51 @@ starter:true
 return starter;
 
 }
+
+// The reviews snapshot can fire before the movie request finishes, so the
+// editorial cards are rendered again once currentMovie is available.
+function renderEditorialReviews() {
+
+    const container =
+        document.getElementById("editorialReviewsList");
+
+    if (!container) return;
+
+    container.innerHTML = "";
+
+    if (!currentMovie) return;
+
+    const heading = document.createElement("h3");
+
+    heading.innerHTML = "🍿 FLOP CORN Editorial Reviews";
+
+    heading.style.margin = "30px 0 15px";
+
+    heading.style.color = "#ffd21c";
+
+    container.appendChild(heading);
+
+    getStarterReviews(currentMovie).forEach((reviewData) => {
+
+        const reviewCard = document.createElement("div");
+
+        reviewCard.className = "review-card";
+
+        reviewCard.innerHTML = `
+            <h3>${escapeHtml(reviewData.userName)}</h3>
+            <strong>⭐ ${escapeHtml(reviewData.rating)}/10</strong>
+            <p>${escapeHtml(reviewData.review)}</p>
+            <small style="display:block;margin-top:10px;color:#ffd21c;font-weight:bold;">
+                🍿 FLOP CORN Editorial Review
+            </small>
+        `;
+
+        container.appendChild(reviewCard);
+
+    });
+
+}
+
 const publicReviews =
     document.getElementById("publicReviews");
 
@@ -3649,11 +3746,39 @@ onSnapshot(reviewsQuery, (snapshot) => {
 
     publicReviews.innerHTML = "";
 
+    // A submit that was retried or double-clicked can leave more than one
+    // review from the same user for the same movie. Keep only the newest one
+    // so the section never shows the same review twice.
+    const newestReviewByReviewer = new Map();
+
+    snapshot.docs
+        .slice()
+        .sort((a, b) => {
+            const aCreated = a.data().createdAt;
+            const bCreated = b.data().createdAt;
+
+            return (bCreated?.toMillis?.() || 0) -
+                (aCreated?.toMillis?.() || 0);
+        })
+        .forEach((reviewDocument) => {
+            const reviewData = reviewDocument.data();
+            const reviewerKey =
+                reviewData.userId ||
+                reviewData.userEmail ||
+                reviewDocument.id;
+
+            if (!newestReviewByReviewer.has(reviewerKey)) {
+                newestReviewByReviewer.set(reviewerKey, reviewDocument);
+            }
+        });
+
+    const communityReviews = Array.from(newestReviewByReviewer.values());
+
     // ==========================
     // COMMUNITY REVIEWS
     // ==========================
 
-    if (!snapshot.empty) {
+    if (communityReviews.length > 0) {
 
         const heading = document.createElement("h3");
         heading.innerHTML = "👥 Community Reviews";
@@ -3668,7 +3793,7 @@ onSnapshot(reviewsQuery, (snapshot) => {
     let ratingTotal = 0;
     let ratingCount = 0;
 
-    snapshot.forEach((reviewDocument) => {
+    communityReviews.forEach((reviewDocument) => {
 
         count++;
 
@@ -3793,7 +3918,7 @@ onSnapshot(reviewsQuery, (snapshot) => {
 
     });
 
-    if (snapshot.empty) {
+    if (communityReviews.length === 0) {
 
         const p = document.createElement("p");
 
@@ -3808,7 +3933,7 @@ onSnapshot(reviewsQuery, (snapshot) => {
 
     }
 
-    if (snapshot.size > 3) {
+    if (communityReviews.length > 3) {
 
         const button = document.createElement("button");
 
@@ -3817,7 +3942,7 @@ onSnapshot(reviewsQuery, (snapshot) => {
         button.textContent =
             reviewsExpanded
                 ? "Show Less"
-                : `View All Reviews (${snapshot.size})`;
+                : `View All Reviews (${communityReviews.length})`;
 
         if (reviewsExpanded) {
             button.classList.add("open");
@@ -3844,7 +3969,7 @@ onSnapshot(reviewsQuery, (snapshot) => {
 
             button.textContent =
                 open
-                    ? `View All Reviews (${snapshot.size})`
+                    ? `View All Reviews (${communityReviews.length})`
                     : "Show Less";
 
         };
@@ -3865,40 +3990,13 @@ onSnapshot(reviewsQuery, (snapshot) => {
     // FLOP CORN EDITORIAL REVIEWS
     // ==========================
 
-    const editorialHeading = document.createElement("h3");
+    const editorialContainer = document.createElement("div");
 
-    editorialHeading.innerHTML = "🍿 FLOP CORN Editorial Reviews";
+    editorialContainer.id = "editorialReviewsList";
 
-    editorialHeading.style.margin = "30px 0 15px";
+    publicReviews.appendChild(editorialContainer);
 
-    editorialHeading.style.color = "#ffd21c";
-
-    publicReviews.appendChild(editorialHeading);
-
-    if (currentMovie) {
-
-        const starterReviews = getStarterReviews(currentMovie);
-
-        starterReviews.forEach((reviewData) => {
-
-            const reviewCard = document.createElement("div");
-
-            reviewCard.className = "review-card";
-
-            reviewCard.innerHTML = `
-                <h3>${escapeHtml(reviewData.userName)}</h3>
-                <strong>⭐ ${escapeHtml(reviewData.rating)}/10</strong>
-                <p>${escapeHtml(reviewData.review)}</p>
-                <small style="display:block;margin-top:10px;color:#ffd21c;font-weight:bold;">
-                    🍿 FLOP CORN Editorial Review
-                </small>
-            `;
-
-            publicReviews.appendChild(reviewCard);
-
-        });
-
-    }
+    renderEditorialReviews();
 
     updateMovieMeter(ratingTotal, ratingCount);
 
@@ -4035,9 +4133,31 @@ publicReviews.addEventListener("click", async (event) => {
         const reviewId =
             deleteButton.dataset.id;
 
-        await deleteDoc(
-            doc(db, "reviews", reviewId)
+        // Remove every copy this user has for this movie, not just the
+        // visible one, so an older duplicate does not reappear.
+        const userReviews = await getDocs(
+            query(
+                collection(db, "reviews"),
+                where("userId", "==", auth.currentUser.uid)
+            )
         );
+
+        const reviewIdsToDelete = new Set([reviewId]);
+
+        userReviews.forEach((reviewDocument) => {
+
+            if (
+                String(reviewDocument.data().movieId) ===
+                String(movieId)
+            ) {
+                reviewIdsToDelete.add(reviewDocument.id);
+            }
+
+        });
+
+        for (const id of reviewIdsToDelete) {
+            await deleteDoc(doc(db, "reviews", id));
+        }
 
         alert("Review deleted successfully 🍿");
 
@@ -4327,7 +4447,31 @@ reviewerOverlay.addEventListener("click",(e)=>{
 
     let firstReview = null;
 
-    snapshot.forEach(docSnap=>{
+    // Keep only the newest review per movie so retried submits do not show
+    // the same movie twice in the reviewer popup.
+    const newestReviewByMovie = new Map();
+
+    snapshot.docs
+        .slice()
+        .sort((a, b) => {
+            const aCreated = a.data().createdAt;
+            const bCreated = b.data().createdAt;
+
+            return (bCreated?.toMillis?.() || 0) -
+                (aCreated?.toMillis?.() || 0);
+        })
+        .forEach((docSnap) => {
+            const review = docSnap.data();
+            const movieKey = review.movieId
+                ? String(review.movieId)
+                : docSnap.id;
+
+            if (!newestReviewByMovie.has(movieKey)) {
+                newestReviewByMovie.set(movieKey, docSnap);
+            }
+        });
+
+    newestReviewByMovie.forEach((docSnap) => {
 
         const review = docSnap.data();
 
@@ -4340,14 +4484,6 @@ reviewerOverlay.addEventListener("click",(e)=>{
         totalRating += Number(review.rating) || 0;
 
         recentReviews.push(review);
-
-    });
-
-    recentReviews.sort((a,b)=>{
-
-        if(!a.createdAt || !b.createdAt) return 0;
-
-        return b.createdAt.seconds-a.createdAt.seconds;
 
     });
 

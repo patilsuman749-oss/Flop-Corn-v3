@@ -96,20 +96,33 @@ async function loadReviewStats() {
 
     const reviewsSnapshot = await getDocs(collection(db, "reviews"));
 
-    document.getElementById("reviewCount").textContent =
-        reviewsSnapshot.size;
-
+    // Duplicate reviews from retried submits should not inflate the
+    // dashboard: count one review per user per movie.
+    const uniqueReviews = new Set();
     const uniqueMovies = new Set();
 
     reviewsSnapshot.forEach((reviewDoc) => {
 
         const review = reviewDoc.data();
 
-        if (review.movieId) {
-            uniqueMovies.add(String(review.movieId));
+        if (!review.movieId) {
+            return;
         }
 
+        const reviewerKey =
+            review.userId ||
+            review.userEmail ||
+            reviewDoc.id;
+
+        uniqueReviews.add(
+            `${String(review.movieId)}|${reviewerKey}`
+        );
+        uniqueMovies.add(String(review.movieId));
+
     });
+
+    document.getElementById("reviewCount").textContent =
+        uniqueReviews.size;
 
     document.getElementById("movieCount").textContent = uniqueMovies.size;
 

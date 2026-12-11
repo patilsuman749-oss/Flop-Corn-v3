@@ -519,7 +519,38 @@ onSnapshot(
         let overallRatingTotal = 0;
         let overallReviewCount = 0;
 
-        snapshot.forEach((reviewDocument) => {
+        // Retried submits left duplicate reviews behind. Count only the
+        // newest review from each user for each movie so ratings and totals
+        // are not inflated.
+        const newestReviewByMovieAndUser = new Map();
+
+        snapshot.docs
+            .slice()
+            .sort((a, b) => {
+                const aCreated = a.data().createdAt;
+                const bCreated = b.data().createdAt;
+
+                return (bCreated?.toMillis?.() || 0) -
+                    (aCreated?.toMillis?.() || 0);
+            })
+            .forEach((reviewDocument) => {
+                const review = reviewDocument.data();
+                const reviewerKey =
+                    review.userId ||
+                    review.userEmail ||
+                    reviewDocument.id;
+                const reviewKey =
+                    `${String(review.movieId)}|${reviewerKey}`;
+
+                if (!newestReviewByMovieAndUser.has(reviewKey)) {
+                    newestReviewByMovieAndUser.set(
+                        reviewKey,
+                        reviewDocument
+                    );
+                }
+            });
+
+        newestReviewByMovieAndUser.forEach((reviewDocument) => {
 
             const review = reviewDocument.data();
 
