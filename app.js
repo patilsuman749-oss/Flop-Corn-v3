@@ -12,6 +12,7 @@ import {
     where,
     doc,
     getDoc,
+    getDocs,
     setDoc,
     deleteDoc
 } from "https://www.gstatic.com/firebasejs/12.2.1/firebase-firestore.js";
@@ -500,6 +501,111 @@ const topRatedMovies =
 const topRoastedMovies =
     document.getElementById("topRoastedMovies");
 
+const homepageReviews =
+    document.getElementById("homepageReviews");
+
+/*
+ * Legacy reviews (saved before movieTitle / moviePoster were stored)
+ * still need a title and poster so the homepage cards match the movie
+ * pages. Resolve them from TMDB and cache the result so repeat visits
+ * do not hit the network again.
+ */
+const MOVIE_META_STORAGE_KEY = "flopcorn_movie_meta_v1";
+
+const movieMetaCache = new Map();
+
+try {
+
+    const storedMovieMeta = JSON.parse(
+        localStorage.getItem(MOVIE_META_STORAGE_KEY) || "{}"
+    );
+
+    Object.entries(storedMovieMeta).forEach(([id, meta]) => {
+        movieMetaCache.set(String(id), meta);
+    });
+
+} catch (error) {
+
+    console.warn("Movie metadata cache could not load:", error);
+
+}
+
+function persistMovieMetaCache() {
+
+    try {
+
+        const serializable = {};
+
+        movieMetaCache.forEach((meta, id) => {
+            serializable[id] = meta;
+        });
+
+        localStorage.setItem(
+            MOVIE_META_STORAGE_KEY,
+            JSON.stringify(serializable)
+        );
+
+    } catch (error) {
+
+        console.warn("Movie metadata cache could not save:", error);
+
+    }
+
+}
+
+async function getMovieMeta(movieId) {
+
+    const cacheKey = String(movieId);
+
+    if (!cacheKey || cacheKey === "undefined") {
+        return { title: "", poster: "" };
+    }
+
+    if (movieMetaCache.has(cacheKey)) {
+        return movieMetaCache.get(cacheKey);
+    }
+
+    const meta = {
+        title: "",
+        poster: ""
+    };
+
+    try {
+
+        const response = await fetch(
+            `${BASE_URL}/movie/${encodeURIComponent(cacheKey)}?api_key=${API_KEY}`
+        );
+
+        if (response.ok) {
+
+            const movie = await response.json();
+
+            meta.title = movie.title || movie.original_title || "";
+            meta.poster = movie.poster_path || "";
+
+        }
+
+    } catch (error) {
+
+        console.warn(
+            "Movie details could not load for review:",
+            cacheKey,
+            error
+        );
+
+    }
+
+    // Cache only successful lookups so a temporary network failure is
+    // retried next time instead of showing "Untitled movie" forever.
+    if (meta.title) {
+        movieMetaCache.set(cacheKey, meta);
+        persistMovieMetaCache();
+    }
+
+    return meta;
+
+}
+
 /*
  * All homepage widgets use the same reviews snapshot. Previously three
  * independent full-collection listeners downloaded the same documents
@@ -507,7 +613,7 @@ const topRoastedMovies =
  */
 onSnapshot(
     collection(db, "reviews"),
-    (snapshot) => {
+    async (snapshot) => {
 
         for (const key in flopcornRatingsByMovieId) {
             delete flopcornRatingsByMovieId[key];
@@ -524,6 +630,11 @@ onSnapshot(
         // are not inflated.
         const newestReviewByMovieAndUser = new Map();
 
+        // A reviewer may have old reviews without a photo and newer ones
+        // with one. Remember any Google photo seen in the snapshot so the
+        // homepage preview can reuse it (no extra reads needed).
+        const reviewerPhotos = new Map();
+
         snapshot.docs
             .slice()
             .sort((a, b) => {
@@ -535,6 +646,12 @@ onSnapshot(
             })
             .forEach((reviewDocument) => {
                 const review = reviewDocument.data();
+
+                if (review.userId && review.userPhoto &&
+                    !reviewerPhotos.has(review.userId)) {
+                    reviewerPhotos.set(review.userId, review.userPhoto);
+                }
+
                 const reviewerKey =
                     review.userId ||
                     review.userEmail ||
@@ -550,6 +667,9 @@ onSnapshot(
                 }
             });
 
+        // Every kept review is reused by the homepage review preview.
+        const communityReviews = [];
+
         newestReviewByMovieAndUser.forEach((reviewDocument) => {
 
             const review = reviewDocument.data();
@@ -563,6 +683,8 @@ onSnapshot(
             overallRatingTotal += ratingValue;
             overallReviewCount++;
 
+            communityReviews.push(reviewDocument);
+
             if (!totals[review.movieId]) {
                 totals[review.movieId] = {
                     total: 0,
@@ -573,24 +695,22 @@ onSnapshot(
             totals[review.movieId].total += ratingValue;
             totals[review.movieId].count++;
 
-            // The Top Rated / Top Roasted cards need a title and poster.
-            // Older reviews written before those fields existed are skipped.
-            if (review.movieTitle) {
-
-                if (!movieRatings[review.movieId]) {
-                    movieRatings[review.movieId] = {
-                        id: review.movieId,
-                        title: String(review.movieTitle),
-                        poster: review.moviePoster || "",
-                        totalRating: 0,
-                        reviewCount: 0
-                    };
-                }
-
-                movieRatings[review.movieId].totalRating += ratingValue;
-                movieRatings[review.movieId].reviewCount++;
-
+            // Older reviews do not store movieTitle / moviePoster, so the
+            // entry is created for every review and filled in from TMDB
+            // below. Previously these reviews were skipped, which made the
+            // homepage counts disagree with the movie pages.
+            if (!movieRatings[review.movieId]) {
+                movieRatings[review.movieId] = {
+                    id: review.movieId,
+                    title: review.movieTitle ? String(review.movieTitle) : "",
+                    poster: review.moviePoster || "",
+                    totalRating: 0,
+                    reviewCount: 0
+                };
             }
+
+            movieRatings[review.movieId].totalRating += ratingValue;
+            movieRatings[review.movieId].reviewCount++;
 
         });
 
@@ -609,31 +729,55 @@ onSnapshot(
             return movie;
         });
 
+        const sortedTopRated = [...rankedMovies]
+            .sort((a, b) =>
+                b.averageRating - a.averageRating ||
+                b.reviewCount - a.reviewCount
+            )
+            .slice(0, 10);
+
+        const sortedTopRoasted = [...rankedMovies]
+            .sort((a, b) =>
+                a.averageRating - b.averageRating ||
+                b.reviewCount - a.reviewCount
+            )
+            .slice(0, 10);
+
+        // Fill in the title/poster for legacy reviews before rendering, so
+        // every card shows the real movie instead of "Movie #id".
+        const moviesNeedingMeta = [...sortedTopRated, ...sortedTopRoasted]
+            .filter((movie, index, array) =>
+                array.findIndex((other) =>
+                    String(other.id) === String(movie.id)
+                ) === index
+            )
+            .filter((movie) => !movie.title || !movie.poster);
+
+        await Promise.all(
+            moviesNeedingMeta.map(async (movie) => {
+
+                const meta = await getMovieMeta(movie.id);
+
+                if (!movie.title) {
+                    movie.title = meta.title || `Movie #${movie.id}`;
+                }
+
+                if (!movie.poster) {
+                    movie.poster = meta.poster || "";
+                }
+
+            })
+        );
+
         if (topRatedMovies) {
-
-            displayTopRatedMovies(
-                [...rankedMovies]
-                    .sort((a, b) =>
-                        b.averageRating - a.averageRating ||
-                        b.reviewCount - a.reviewCount
-                    )
-                    .slice(0, 10)
-            );
-
+            displayTopRatedMovies(sortedTopRated);
         }
 
         if (topRoastedMovies) {
-
-            displayTopRoastedMovies(
-                [...rankedMovies]
-                    .sort((a, b) =>
-                        a.averageRating - b.averageRating ||
-                        b.reviewCount - a.reviewCount
-                    )
-                    .slice(0, 10)
-            );
-
+            displayTopRoastedMovies(sortedTopRoasted);
         }
+
+        await renderHomepageReviews(communityReviews, reviewerPhotos);
 
     },
     (error) => {
@@ -680,6 +824,390 @@ function updateHomepageMeter(totalRating, reviewCount) {
             : average >= 5
                 ? "🍿 TIMEPASS"
                 : "❌ SKIP IT";
+
+}
+
+
+/* =========================================
+   HOMEPAGE COMMUNITY REVIEW PREVIEW 🍿
+========================================= */
+
+function formatReviewTime(timestamp) {
+
+    const millis =
+        timestamp?.toMillis?.() ||
+        (timestamp?.seconds ? timestamp.seconds * 1000 : 0);
+
+    if (!millis) return "Recently";
+
+    const minutes = Math.floor((Date.now() - millis) / 60000);
+
+    if (minutes < 1) return "Just now";
+    if (minutes < 60) return `${minutes}m ago`;
+
+    const hours = Math.floor(minutes / 60);
+
+    if (hours < 24) return `${hours}h ago`;
+
+    const days = Math.floor(hours / 24);
+
+    if (days < 30) return `${days}d ago`;
+
+    const months = Math.floor(days / 30);
+
+    if (months < 12) return `${months}mo ago`;
+
+    return `${Math.floor(months / 12)}y ago`;
+
+}
+
+function renderReviewStars(rating) {
+
+    const score = Math.max(0, Math.min(10, Number(rating) || 0)) / 2;
+
+    let stars = "";
+
+    for (let index = 1; index <= 5; index++) {
+
+        if (score >= index) {
+            stars += '<i class="fa-solid fa-star"></i>';
+        } else if (score >= index - 0.5) {
+            stars += '<i class="fa-solid fa-star-half-stroke"></i>';
+        } else {
+            stars += '<i class="fa-regular fa-star"></i>';
+        }
+
+    }
+
+    return stars;
+
+}
+
+function bindHomepageReviewImages(container) {
+
+    if (!container) return;
+
+    container.querySelectorAll("img[data-fallback]").forEach((image) => {
+
+        const useFallback = () => {
+            const fallback = image.dataset.fallback;
+            image.dataset.fallback = "";
+            if (fallback) image.src = fallback;
+        };
+
+        if (image.complete && image.naturalWidth === 0) {
+            useFallback();
+            return;
+        }
+
+        image.addEventListener("error", useFallback, { once: true });
+
+    });
+
+}
+
+async function renderHomepageReviews(reviewDocuments, reviewerPhotos) {
+
+    if (!homepageReviews) return;
+
+    const latestReviews = reviewDocuments
+        .slice()
+        .sort((a, b) => {
+            const aCreated = a.data().createdAt;
+            const bCreated = b.data().createdAt;
+
+            return (bCreated?.toMillis?.() || 0) -
+                (aCreated?.toMillis?.() || 0);
+        })
+        .filter((reviewDocument) => {
+            const review = reviewDocument.data();
+            return String(review.review || "").trim().length > 0;
+        })
+        .slice(0, 3);
+
+    if (latestReviews.length === 0) {
+
+        homepageReviews.innerHTML = `
+            <p class="homepage-reviews-message">
+                No community reviews yet. Be the first to review! 🍿
+            </p>
+        `;
+
+        return;
+
+    }
+
+    const cards = await Promise.all(
+        latestReviews.map(async (reviewDocument) => {
+
+            const review = reviewDocument.data();
+
+            let movieTitle = review.movieTitle
+                ? String(review.movieTitle)
+                : "";
+
+            if (!movieTitle) {
+                const meta = await getMovieMeta(review.movieId);
+                movieTitle = meta.title || "View movie";
+            }
+
+            const userName = String(review.userName || "Movie Fan");
+
+            // Google profile photos are saved with the review. For the
+            // signed-in user, prefer the live Google photo so old reviews
+            // saved without a photo still show the real avatar.
+            const livePhoto =
+                auth.currentUser &&
+                review.userId === auth.currentUser.uid
+                    ? auth.currentUser.photoURL
+                    : "";
+
+            const avatarUrl = review.userPhoto || livePhoto ||
+                (review.userId && reviewerPhotos?.get(review.userId)) ||
+                `https://ui-avatars.com/api/?name=${encodeURIComponent(userName)}&background=1c1c1c&color=ffd21c`;
+
+            const reviewUserId = escapeHtml(String(review.userId || ""));
+            const movieUrl = `movie.html?id=${encodeURIComponent(String(review.movieId))}`;
+
+            return `
+                <article class="homepage-review-card" data-movie-url="${escapeHtml(movieUrl)}">
+
+                    <div class="homepage-review-header">
+
+                        <img
+                            class="homepage-review-avatar"
+                            src="${escapeHtml(avatarUrl)}"
+                            data-fallback="assets/images/flopcorn-logo.png"
+                            data-userid="${reviewUserId}"
+                            alt="${escapeHtml(userName)} profile photo"
+                            loading="lazy"
+                        >
+
+                        <div class="homepage-review-author">
+                            <strong data-userid="${reviewUserId}">${escapeHtml(userName)}</strong>
+                            <span>${formatReviewTime(review.createdAt)}</span>
+                        </div>
+
+                    </div>
+
+                    <div class="homepage-review-stars">
+                        ${renderReviewStars(review.rating)}
+                        <span>${escapeHtml(String(review.rating))}/10</span>
+                    </div>
+
+                    <p class="homepage-review-text">${escapeHtml(String(review.review || "")).replace(/\n/g, "<br>")}</p>
+
+                    <a class="homepage-review-movie" href="${escapeHtml(movieUrl)}">
+                        <i class="fa-solid fa-film"></i>
+                        ${escapeHtml(movieTitle)}
+                        <i class="fa-solid fa-arrow-right"></i>
+                    </a>
+
+                </article>
+            `;
+
+        })
+    );
+
+    homepageReviews.innerHTML = cards.join("");
+
+    bindHomepageReviewImages(homepageReviews);
+
+}
+
+/* =========================================
+   HOMEPAGE REVIEWER PROFILE POPUP 👤
+========================================= */
+
+const reviewerProfileOverlay =
+    document.getElementById("reviewerProfileOverlay");
+
+const reviewerPhoto =
+    document.getElementById("reviewerPhoto");
+
+const reviewerName =
+    document.getElementById("reviewerName");
+
+const reviewerReviewCount =
+    document.getElementById("reviewCount");
+
+const reviewerAverageRating =
+    document.getElementById("averageRating");
+
+const reviewerRecentReviews =
+    document.getElementById("recentReviews");
+
+// Bumped every time the popup opens or closes so a slow lookup for a
+// previously clicked reviewer cannot overwrite the newer popup.
+let reviewerProfileRequest = 0;
+
+function closeReviewerProfile() {
+
+    reviewerProfileRequest++;
+    reviewerProfileOverlay?.classList.remove("show");
+
+}
+
+async function openReviewerProfile(userId) {
+
+    if (!reviewerProfileOverlay || !userId) return;
+
+    const requestId = ++reviewerProfileRequest;
+
+    reviewerProfileOverlay.classList.add("show");
+
+    applyAvatar(reviewerPhoto, null);
+    reviewerName.textContent = "Reviewer";
+    reviewerReviewCount.textContent = "0";
+    reviewerAverageRating.textContent = "0.0";
+    reviewerRecentReviews.innerHTML = "Loading...";
+
+    try {
+
+        const snapshot = await getDocs(
+            query(
+                collection(db, "reviews"),
+                where("userId", "==", userId)
+            )
+        );
+
+        if (requestId !== reviewerProfileRequest) return;
+
+        if (snapshot.empty) {
+            reviewerRecentReviews.textContent = "No reviews yet.";
+            return;
+        }
+
+        const newestByMovie = new Map();
+
+        snapshot.docs
+            .slice()
+            .sort((a, b) => {
+                const aCreated = a.data().createdAt;
+                const bCreated = b.data().createdAt;
+
+                return (bCreated?.toMillis?.() || 0) -
+                    (aCreated?.toMillis?.() || 0);
+            })
+            .forEach((reviewDocument) => {
+                const review = reviewDocument.data();
+                const key = review.movieId
+                    ? String(review.movieId)
+                    : reviewDocument.id;
+
+                if (!newestByMovie.has(key)) {
+                    newestByMovie.set(key, review);
+                }
+            });
+
+        const reviews = [...newestByMovie.values()];
+
+        const photoUrl = reviews
+            .map((review) => review.userPhoto)
+            .find(Boolean) || "";
+
+        const displayName = reviews
+            .map((review) => review.userName)
+            .find(Boolean) || "Reviewer";
+
+        const ratings = reviews
+            .map((review) => Number(review.rating))
+            .filter((rating) => Number.isFinite(rating) && rating > 0);
+
+        const average = ratings.length
+            ? ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length
+            : 0;
+
+        applyAvatar(reviewerPhoto, photoUrl);
+        reviewerName.textContent = displayName;
+        reviewerReviewCount.textContent = String(reviews.length);
+        reviewerAverageRating.textContent = average.toFixed(1);
+
+        const recentEntries = await Promise.all(
+            reviews.slice(0, 5).map(async (review) => {
+
+                let movieTitle = review.movieTitle
+                    ? String(review.movieTitle)
+                    : "";
+
+                if (!movieTitle) {
+                    const meta = await getMovieMeta(review.movieId);
+                    movieTitle = meta.title || "Untitled movie";
+                }
+
+                return `<div>⭐ ${escapeHtml(String(review.rating))}/10<br><strong>${escapeHtml(movieTitle)}</strong></div>`;
+
+            })
+        );
+
+        if (requestId !== reviewerProfileRequest) return;
+
+        reviewerRecentReviews.innerHTML = recentEntries.join("");
+
+    } catch (error) {
+
+        if (requestId !== reviewerProfileRequest) return;
+
+        console.error("Reviewer profile error:", error);
+        reviewerRecentReviews.textContent = "Could not load reviews.";
+
+    }
+
+}
+
+if (reviewerProfileOverlay) {
+
+    document.getElementById("closeReviewerPopup")?.addEventListener(
+        "click",
+        closeReviewerProfile
+    );
+
+    reviewerProfileOverlay.addEventListener("click", (event) => {
+
+        if (event.target === reviewerProfileOverlay) {
+            closeReviewerProfile();
+        }
+
+    });
+
+    document.addEventListener("keydown", (event) => {
+
+        if (event.key === "Escape") {
+            closeReviewerProfile();
+        }
+
+    });
+
+}
+
+if (homepageReviews) {
+
+    homepageReviews.addEventListener("click", (event) => {
+
+        const authorTarget = event.target.closest(
+            ".homepage-review-author strong, .homepage-review-avatar"
+        );
+
+        if (authorTarget) {
+
+            const userId = authorTarget.dataset.userid;
+
+            if (userId) {
+                event.preventDefault();
+                event.stopPropagation();
+                openReviewerProfile(userId);
+                return;
+            }
+
+        }
+
+        const card = event.target.closest(".homepage-review-card");
+
+        if (card && card.dataset.movieUrl) {
+            window.location.href = card.dataset.movieUrl;
+        }
+
+    });
 
 }
 
@@ -3087,6 +3615,72 @@ if (
 );
 
 /* =========================================
+   BACKFILL GOOGLE PROFILE PHOTOS 🖼️
+========================================= */
+
+/*
+ * Reviews written before Google avatars were stored have no userPhoto,
+ * so they show an initials placeholder. When that reviewer signs in,
+ * copy their current Google photo onto their own review documents.
+ * Failures are ignored (Firestore rules may forbid updates).
+ */
+async function backfillOwnReviewPhotos(user) {
+
+    if (!user || !user.photoURL) return;
+
+    const guardKey = `flopcorn_photo_backfill_${user.uid}`;
+
+    try {
+
+        if (sessionStorage.getItem(guardKey)) return;
+        sessionStorage.setItem(guardKey, "1");
+
+    } catch (error) {
+        // sessionStorage can be blocked; the guard is only an optimisation.
+    }
+
+    try {
+
+        const snapshot = await getDocs(
+            query(
+                collection(db, "reviews"),
+                where("userId", "==", user.uid)
+            )
+        );
+
+        const updates = [];
+
+        snapshot.forEach((reviewDocument) => {
+
+            const review = reviewDocument.data();
+
+            if (!review.userPhoto) {
+
+                updates.push(
+                    setDoc(
+                        doc(db, "reviews", reviewDocument.id),
+                        { userPhoto: user.photoURL },
+                        { merge: true }
+                    )
+                );
+
+            }
+
+        });
+
+        if (updates.length > 0) {
+            await Promise.allSettled(updates);
+        }
+
+    } catch (error) {
+
+        console.warn("Review photo backfill skipped:", error);
+
+    }
+
+}
+
+/* =========================================
    CHECK USERNAME AFTER LOGIN 🍿
 ========================================= */
 
@@ -3095,6 +3689,7 @@ onAuthStateChanged(auth, async (user) => {
     if (user) {
 
         checkUserUsername();
+        backfillOwnReviewPhotos(user);
 
         const userSnap = await getDoc(doc(db, "users", user.uid));
 

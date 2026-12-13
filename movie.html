@@ -1962,14 +1962,14 @@
             <div class="review-box">
 
 
-                <h2>
+                <h2 id="reviewBoxTitle">
 
                     What did you think?
 
                 </h2>
 
 
-                <p>
+                <p id="reviewBoxText">
 
                     Sign in with Google to rate
                     this movie and share your
@@ -2082,7 +2082,12 @@
 
         let currentMovie = null;
 
-import { auth, db } from "./firebase.js";
+import { auth, db, onAuthStateChanged } from "./firebase.js";
+
+import {
+    GoogleAuthProvider,
+    signInWithPopup
+} from "https://www.gstatic.com/firebasejs/12.2.1/firebase-auth.js";
 
 import {
     collection,
@@ -2153,6 +2158,119 @@ import {
             };
 
             image.src = url || FALLBACK_AVATAR;
+
+        }
+
+        /* ===============================
+           REVIEW BOX SIGN-IN STATE
+        =============================== */
+
+        const reviewBoxTitle =
+            document.getElementById("reviewBoxTitle");
+
+        const reviewBoxText =
+            document.getElementById("reviewBoxText");
+
+        const reviewLoginButton =
+            document.getElementById("reviewLoginButton");
+
+        function updateReviewBoxForUser(user) {
+
+            if (!reviewLoginButton) return;
+
+            if (user) {
+
+                const firstName =
+                    (user.displayName || "Movie Fan").split(" ")[0];
+
+                reviewBoxTitle.textContent = `Hey ${firstName}! 👋`;
+
+                reviewBoxText.textContent =
+                    "Rate this movie and share your review with the Flop Corn community.";
+
+                reviewLoginButton.innerHTML = `
+                    ${user.photoURL
+                        ? `<img src="${escapeHtml(user.photoURL)}" alt="Your Google profile photo" data-fallback="${FALLBACK_AVATAR}" style="width:24px;height:24px;border-radius:50%;object-fit:cover;">`
+                        : `<i class="fa-solid fa-pen"></i>`}
+                    Write a Review
+                `;
+
+                bindImageFallbacks(reviewLoginButton);
+
+            } else {
+
+                reviewBoxTitle.textContent = "What did you think?";
+
+                reviewBoxText.textContent =
+                    "Sign in with Google to rate this movie and share your review with the Flop Corn community.";
+
+                reviewLoginButton.innerHTML = `
+                    <i class="fa-brands fa-google"></i>
+                    Sign in to Review
+                `;
+
+            }
+
+        }
+
+        /* ===============================
+           BACKFILL GOOGLE PROFILE PHOTOS
+        =============================== */
+
+        // Reviews saved before Google avatars were stored have no userPhoto.
+        // When their author signs in, copy their current Google photo onto
+        // those review documents. Failures (rules) are ignored.
+        async function backfillOwnReviewPhotos(user) {
+
+            if (!user || !user.photoURL) return;
+
+            const guardKey = `flopcorn_photo_backfill_${user.uid}`;
+
+            try {
+
+                if (sessionStorage.getItem(guardKey)) return;
+                sessionStorage.setItem(guardKey, "1");
+
+            } catch (error) {
+                // sessionStorage can be blocked; the guard is only an optimisation.
+            }
+
+            try {
+
+                const snapshot = await getDocs(
+                    query(
+                        collection(db, "reviews"),
+                        where("userId", "==", user.uid)
+                    )
+                );
+
+                const updates = [];
+
+                snapshot.forEach((reviewDocument) => {
+
+                    if (!reviewDocument.data().userPhoto) {
+
+                        updates.push(
+                            setDoc(
+                                doc(db, "reviews", reviewDocument.id),
+                                { userPhoto: user.photoURL },
+                                { merge: true }
+                            )
+                        );
+
+                    }
+
+                });
+
+                if (updates.length > 0) {
+                    await Promise.allSettled(updates);
+                }
+
+            } catch (error) {
+
+                console.warn("Review photo backfill skipped:", error);
+
+            }
 
         }
 
@@ -2743,6 +2861,42 @@ loadWatchProviders(movie.id);
         
 
 
+        const googleProvider = new GoogleAuthProvider();
+
+        async function signInWithGoogle() {
+
+            try {
+
+                // The Android app completes OAuth natively and passes the
+                // ID token back through window.__flopCornGoogleLogin.
+                if (window.AndroidGoogleAuth && window.AndroidGoogleAuth.signIn) {
+                    window.AndroidGoogleAuth.signIn();
+                    return;
+                }
+
+                await signInWithPopup(auth, googleProvider);
+
+            } catch (error) {
+
+                if (
+                    error?.code === "auth/popup-closed-by-user" ||
+                    error?.code === "auth/cancelled-popup-request"
+                ) {
+                    return;
+                }
+
+                console.error("Google login error:", error);
+
+                alert(
+                    (error.code || "auth/error") +
+                    "\n\n" +
+                    error.message
+                );
+
+            }
+
+        }
+
         document.getElementById(
 
             "reviewLoginButton"
@@ -2753,13 +2907,12 @@ loadWatchProviders(movie.id);
 
             function () {
 
+                if (!auth.currentUser) {
+                    signInWithGoogle();
+                    return;
+                }
 
-                alert(
-
-                    "Google login will be connected in the next Firebase step 🍿"
-
-                );
-
+                document.getElementById("reviewModal").style.display = "flex";
 
             }
 
@@ -3340,6 +3493,7 @@ reviewButton.addEventListener("click", () => {
 
     if (!auth.currentUser) {
         alert("Please sign in with Google first 🍿");
+        signInWithGoogle();
         return;
     }
 
@@ -3742,7 +3896,69 @@ const reviewsQuery = query(
     collection(db, "reviews"),
     where("movieId", "in", [Number(movieId), String(movieId)])
 );
-onSnapshot(reviewsQuery, (snapshot) => {
+let latestReviewsSnapshot = null;
+
+// Reviews written before Google avatars were stored have no userPhoto.
+// The same reviewer usually has a newer review with their photo, so look
+// it up once per reviewer and reuse it for every card on this page.
+const reviewerPhotoCache = new Map();
+
+// Cap the extra reads on pages with many legacy reviewers.
+let reviewerPhotoLookups = 0;
+
+async function lookupReviewerPhoto(userId) {
+
+    if (!userId) return "";
+
+    if (reviewerPhotoCache.has(userId)) {
+        return reviewerPhotoCache.get(userId);
+    }
+
+    let photo = "";
+    let latestPhotoTime = -1;
+
+    try {
+
+        const snapshot = await getDocs(
+            query(
+                collection(db, "reviews"),
+                where("userId", "==", userId),
+                limit(25)
+            )
+        );
+
+        // Several reviews may carry different avatar URLs if the account
+        // photo changed. Prefer the one from the newest review.
+        snapshot.forEach((reviewDocument) => {
+
+            const data = reviewDocument.data();
+
+            if (!data.userPhoto) return;
+
+            const createdMillis =
+                data.createdAt?.toMillis?.() ||
+                (data.createdAt?.seconds ? data.createdAt.seconds * 1000 : 0);
+
+            if (createdMillis >= latestPhotoTime) {
+                latestPhotoTime = createdMillis;
+                photo = data.userPhoto;
+            }
+
+        });
+
+    } catch (error) {
+
+        console.warn("Reviewer photo lookup skipped:", error);
+
+    }
+
+    reviewerPhotoCache.set(userId, photo);
+
+    return photo;
+
+}
+
+function renderPublicReviews(snapshot) {
 
     publicReviews.innerHTML = "";
 
@@ -3750,6 +3966,11 @@ onSnapshot(reviewsQuery, (snapshot) => {
     // review from the same user for the same movie. Keep only the newest one
     // so the section never shows the same review twice.
     const newestReviewByReviewer = new Map();
+
+    // A reviewer may have some old reviews without a photo and some new
+    // ones with a Google photo. Remember any photo seen so old reviews can
+    // reuse it instead of showing initials.
+    const photoByReviewer = new Map();
 
     snapshot.docs
         .slice()
@@ -3766,6 +3987,11 @@ onSnapshot(reviewsQuery, (snapshot) => {
                 reviewData.userId ||
                 reviewData.userEmail ||
                 reviewDocument.id;
+
+            if (reviewData.userPhoto &&
+                !photoByReviewer.has(reviewerKey)) {
+                photoByReviewer.set(reviewerKey, reviewData.userPhoto);
+            }
 
             if (!newestReviewByReviewer.has(reviewerKey)) {
                 newestReviewByReviewer.set(reviewerKey, reviewDocument);
@@ -3817,8 +4043,6 @@ onSnapshot(reviewsQuery, (snapshot) => {
         // Reviews are public user-generated content: escape every value
         // before it is interpolated into markup.
         const userName = String(reviewData.userName || "Movie Fan");
-        const avatarUrl = reviewData.userPhoto
-            || `https://ui-avatars.com/api/?name=${encodeURIComponent(userName)}`;
         const reviewBody = escapeHtml(String(reviewData.review || ""))
             .replace(/\n/g, "<br>");
         const likeCount = Number(reviewData.likeCount) || 0;
@@ -3829,6 +4053,26 @@ onSnapshot(reviewsQuery, (snapshot) => {
         const isMyReview =
             auth.currentUser &&
             auth.currentUser.uid === reviewData.userId;
+
+        // Photo priority: the photo stored with this review, the signed-in
+        // user's live Google photo (older reviews saved no photo), any
+        // photo the same reviewer used elsewhere, then initials.
+        const reviewerKeyForCard =
+            reviewData.userId ||
+            reviewData.userEmail ||
+            reviewDocument.id;
+
+        const liveOwnPhoto =
+            isMyReview && auth.currentUser.photoURL
+                ? auth.currentUser.photoURL
+                : "";
+
+        const avatarUrl =
+            reviewData.userPhoto ||
+            liveOwnPhoto ||
+            photoByReviewer.get(reviewerKeyForCard) ||
+            (reviewData.userId && reviewerPhotoCache.get(reviewData.userId)) ||
+            `https://ui-avatars.com/api/?name=${encodeURIComponent(userName)}`;
 
        reviewCard.innerHTML = `
     <div class="review-user-header">
@@ -3891,6 +4135,32 @@ onSnapshot(reviewsQuery, (snapshot) => {
         bindImageFallbacks(reviewCard);
 
         publicReviews.appendChild(reviewCard);
+
+        // Legacy reviews have no photo. Fill it in from the reviewer's
+        // newer reviews without blocking the rest of the list.
+        if (!reviewData.userPhoto && !liveOwnPhoto &&
+            !photoByReviewer.get(reviewerKeyForCard) &&
+            !reviewerPhotoCache.has(reviewData.userId) &&
+            reviewData.userId && reviewerPhotoLookups < 12) {
+
+            reviewerPhotoLookups++;
+
+            lookupReviewerPhoto(reviewData.userId).then((photo) => {
+
+                if (!photo || !reviewCard.isConnected) return;
+
+                photoByReviewer.set(reviewerKeyForCard, photo);
+
+                const photoImage =
+                    reviewCard.querySelector(".review-user-photo");
+
+                if (photoImage) {
+                    photoImage.src = photo;
+                }
+
+            });
+
+        }
 
         if (auth.currentUser) {
 
@@ -4000,10 +4270,33 @@ onSnapshot(reviewsQuery, (snapshot) => {
 
     updateMovieMeter(ratingTotal, ratingCount);
 
+}
+
+// Public reviews are rendered again whenever sign-in state changes so
+// the Delete button and highlighted votes appear for the signed-in user
+// even when the first reviews snapshot arrives before auth restores.
+onSnapshot(reviewsQuery, (snapshot) => {
+
+    latestReviewsSnapshot = snapshot;
+    renderPublicReviews(snapshot);
+
 });
 
+// Auth state usually restores after the first data snapshot. Re-render so
+// "Delete Review" and the highlighted vote appear without a page reload.
+onAuthStateChanged(auth, (user) => {
 
-  
+    updateReviewBoxForUser(user);
+
+    if (user) {
+        backfillOwnReviewPhotos(user);
+    }
+
+    if (latestReviewsSnapshot) {
+        renderPublicReviews(latestReviewsSnapshot);
+    }
+
+});
 
 
 // ===============================
@@ -4361,6 +4654,10 @@ document.getElementById("reviewerProfileOverlay");
    currently open popup with the wrong (or empty) data. */
 let unsubscribeReviewerCollections = null;
 
+// Legacy reviews have no movieTitle. Cache TMDB titles used by the
+// reviewer popup so switching between reviewers is instant.
+const reviewerMovieTitleCache = new Map();
+
 function stopReviewerCollectionsListener() {
     if (unsubscribeReviewerCollections) {
         unsubscribeReviewerCollections();
@@ -4487,9 +4784,15 @@ reviewerOverlay.addEventListener("click",(e)=>{
 
     });
 
+    // The newest review may belong to an older photo-less document. Show
+    // any Google photo this reviewer has used instead of the logo.
+    const reviewerPhotoUrl = [...newestReviewByMovie.values()]
+        .map((docSnap) => docSnap.data().userPhoto)
+        .find(Boolean) || "";
+
     applyAvatar(
         document.getElementById("reviewerPhoto"),
-        firstReview.userPhoto
+        reviewerPhotoUrl
     );
 
     document.getElementById("reviewerName").textContent =
@@ -4504,19 +4807,65 @@ reviewerOverlay.addEventListener("click",(e)=>{
     const recentContainer =
         document.getElementById("recentReviews");
 
-    recentContainer.innerHTML="";
+    // Legacy reviews do not store movieTitle. Look the title up from TMDB
+    // and cache it so the popup shows the real movie name.
+    const recentEntries = await Promise.all(
+        recentReviews.slice(0, 5).map(async (review) => {
 
-    recentReviews.slice(0,5).forEach(review=>{
+            let movieTitle = review.movieTitle
+                ? String(review.movieTitle)
+                : "";
 
-        recentContainer.innerHTML += `
-            <div>
+            if (!movieTitle && review.movieId) {
+
+                const cacheKey = String(review.movieId);
+
+                if (reviewerMovieTitleCache.has(cacheKey)) {
+                    movieTitle = reviewerMovieTitleCache.get(cacheKey);
+                } else {
+
+                    try {
+
+                        const response = await fetch(
+                            `${BASE_URL}/movie/${encodeURIComponent(cacheKey)}?api_key=${API_KEY}`
+                        );
+
+                        if (response.ok) {
+                            const movie = await response.json();
+                            movieTitle =
+                                movie.title ||
+                                movie.original_title ||
+                                "";
+                        }
+
+                    } catch (error) {
+
+                        console.warn(
+                            "Reviewer movie title lookup skipped:",
+                            error
+                        );
+
+                    }
+
+                    reviewerMovieTitleCache.set(
+                        cacheKey,
+                        movieTitle
+                    );
+
+                }
+
+            }
+
+            return `<div>
                 ⭐ ${escapeHtml(String(review.rating))}/10
                 <br>
-                <strong>${escapeHtml(review.movieTitle || "Untitled movie")}</strong>
-            </div>
-        `;
+                <strong>${escapeHtml(movieTitle || "Untitled movie")}</strong>
+            </div>`;
 
-    });
+        })
+    );
+
+    recentContainer.innerHTML = recentEntries.join("");
 
     const reviewerUserId = userId;
 
