@@ -111,11 +111,43 @@
     }
 }
 
-/* The homepage navbar has nine links plus the account controls. Below
-   roughly 1450px they cannot fit on one line, so use the hamburger menu
-   instead of letting the navbar push the page sideways. */
+/* Below roughly 1451px the full nine-link navbar cannot fit, but the
+   page shortcuts still can. Keep Home, Calendar, Box Office, Explore
+   and Quiz visible on laptops and use the hamburger for the in-page
+   sections. */
 @media (max-width: 1450px) {
     .navbar .nav-links {
+        display: none;
+    }
+}
+
+@media (min-width: 1001px) and (max-width: 1450px) {
+    .navbar .nav-links {
+        display: flex;
+        gap: 4px;
+        margin-left: 12px;
+        margin-right: 12px;
+    }
+
+    .navbar .nav-links a {
+        padding: 8px 6px;
+        font-size: 12px;
+        gap: 4px;
+    }
+
+    /* Keep the Box Office label readable in the compact laptop row. */
+    .navbar .nav-links .nav-box-office-link {
+        min-width: 0;
+    }
+
+    .navbar .nav-links .nav-box-office-link span {
+        display: inline;
+    }
+
+    .navbar .nav-links a[href="#trending"],
+    .navbar .nav-links a[href="#new-movies"],
+    .navbar .nav-links a[href="#bollywood"],
+    .navbar .nav-links a[href="#south-indian"] {
         display: none;
     }
 }

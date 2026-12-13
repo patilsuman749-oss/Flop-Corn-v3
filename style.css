@@ -11580,7 +11580,10 @@ div > span {
 ===================================== */
 
 /* LAPTOP ONLY */
-@media screen and (min-width: 1001px) {
+/* LAPTOP ONLY: above this width the full navbar links fit, so the
+   hamburger is not needed. Below 1451px only the core shortcut links
+   show (see home-mobile-fixes.css), so the hamburger opens the rest. */
+@media screen and (min-width: 1451px) {
 
     #mobileMenuButton,
     .mobile-menu-button {
@@ -11591,6 +11594,39 @@ div > span {
         transform: translateX(-110%) !important;
         visibility: hidden !important;
         pointer-events: none !important;
+    }
+}
+
+/* LAPTOP HAMBURGER: keep the full shortcut menu reachable on laptops
+   where only the core navbar links are shown. */
+@media screen and (min-width: 1001px) and (max-width: 1450px) {
+
+    #mobileMenu {
+        position: fixed !important;
+
+        top: calc(var(--navbar-height) + 10px) !important;
+        right: 4% !important;
+        left: auto !important;
+
+        width: 250px !important;
+        max-width: calc(100vw - 32px) !important;
+        max-height: calc(100dvh - var(--navbar-height) - 20px) !important;
+        overflow-y: auto !important;
+
+        z-index: 99999 !important;
+
+        transform: none !important;
+        visibility: visible !important;
+        pointer-events: auto !important;
+    }
+
+    #mobileMenu:not(.show) {
+        display: none !important;
+    }
+
+    #mobileMenu.show {
+        display: flex !important;
+        flex-direction: column !important;
     }
 }
 

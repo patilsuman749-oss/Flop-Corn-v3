@@ -1,13 +1,14 @@
 // =========================================
 // MOBILE BOTTOM TASKBAR
-// Injects a 5-shortcut app-style taskbar
-// (Home, News, Box Office, Calendar, Explore)
+// Injects a 6-shortcut app-style taskbar
+// (Quiz, Home, News, Box Office, Calendar, Explore)
 // on every page that includes this script.
 // =========================================
 
 (function () {
 
     var ITEMS = [
+        { href: "quiz.html",        icon: "fa-solid fa-gamepad",       label: "Quiz",       match: "quiz.html" },
         { href: "index.html",       icon: "fa-solid fa-house",         label: "Home",       match: "index.html" },
         { href: "news.html",        icon: "fa-solid fa-newspaper",     label: "News",       match: "news.html" },
         { href: "box-office.html",  icon: "fa-solid fa-chart-column",  label: "Box Office", match: "box-office.html" },
