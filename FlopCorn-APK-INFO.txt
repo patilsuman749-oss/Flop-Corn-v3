@@ -1,0 +1,33 @@
+FLOPCORN ANDROID APP - v1.1
+============================
+
+APK:      FlopCorn-v1.1.apk
+Package:  com.flopcorn.app
+Requires: Android 5.0+ and an internet connection
+
+INSTALL
+-------
+1. Copy FlopCorn-v1.1.apk to your phone.
+2. Tap the file and allow "Install unknown apps" if Android asks.
+3. If an older FlopCorn app is installed and the update is rejected,
+   uninstall the old app first, then install this APK.
+
+The app opens https://flopcorn.in in a full-screen app shell with a splash
+screen, loading bar, back navigation, file uploads, and offline retry.
+
+GOOGLE SIGN-IN
+--------------
+This APK is debug-signed. To enable native Google sign-in, add this SHA-1
+fingerprint to the Firebase Android app for com.flopcorn.app:
+
+AD:CE:D9:63:F4:81:42:28:9F:6E:63:F6:E8:D3:70:D7:4C:96:E1:17
+
+Firebase Console -> Project settings -> Your apps -> com.flopcorn.app
+-> Add fingerprint.
+
+REBUILD
+-------
+    gradlew.bat assembleDebug
+
+Output:
+    app\build\outputs\apk\debug\app-debug.apk
