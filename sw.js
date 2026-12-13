@@ -1,7 +1,7 @@
 // FLOP CORN service worker: fresh app shell + offline fallback.
 // HTML and code use network-first so deployed fixes reach users; images and other
 // static assets use cache-first for quicker repeat visits.
-const CACHE_NAME = "flopcorn-shell-v15";
+const CACHE_NAME = "flopcorn-shell-v16";
 const CORE_ASSETS = [
   "/index.html",
   "/movie.html",
@@ -10,7 +10,7 @@ const CORE_ASSETS = [
   "/box-office.html",
   "/style.css?v=8",
   "/performance-mobile-polish.css?v=2",
-  "/home-mobile-fixes.css?v=4",
+  "/home-mobile-fixes.css?v=5",
   "/favicon.ico",
   "/favicon-192.png",
   "/favicon-512.png",
