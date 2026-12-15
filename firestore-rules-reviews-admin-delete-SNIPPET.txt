@@ -1,0 +1,23 @@
+/* =========================================
+   FLOP CORN — OWNER REVIEW MODERATION
+========================================= */
+
+// The complete, updated Firestore rules are now in:
+//
+//     firestore.rules
+//
+// Copy that whole file into:
+//   Firebase Console -> Firestore Database -> Rules
+// then click Publish.
+//
+// The important change is inside match /reviews/{reviewId}:
+//
+//   allow delete: if isSignedIn()
+//     && (request.auth.uid == resource.data.userId || isAdmin());
+//
+// `isAdmin()` already contains the two owner Google accounts:
+//   patilsuman749@gmail.com
+//   fcbayernmunich2010@gmail.com
+//
+// Keep the email list in firestore.rules and admin-config.js in sync if
+// the owner accounts ever change.

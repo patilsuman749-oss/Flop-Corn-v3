@@ -29,6 +29,8 @@ import {
     POSTER_IMAGE_URL
 } from "./collections.js";
 
+import { isAdminEmail } from "./admin-config.js";
+
 /* =========================================
    FLOP CORN 🍿
    PART 3 — COMPLETE APP.JS
@@ -504,6 +506,11 @@ const topRoastedMovies =
 const homepageReviews =
     document.getElementById("homepageReviews");
 
+// Keep the newest snapshot so the owner-delete buttons can be re-rendered
+// when Firebase restores the signed-in user after the first render.
+let latestHomepageReviewDocuments = [];
+let latestHomepageReviewerPhotos = new Map();
+
 /*
  * Legacy reviews (saved before movieTitle / moviePoster were stored)
  * still need a title and poster so the homepage cards match the movie
@@ -777,6 +784,9 @@ onSnapshot(
             displayTopRoastedMovies(sortedTopRoasted);
         }
 
+        latestHomepageReviewDocuments = communityReviews;
+        latestHomepageReviewerPhotos = reviewerPhotos;
+
         await renderHomepageReviews(communityReviews, reviewerPhotos);
 
     },
@@ -953,6 +963,10 @@ async function renderHomepageReviews(reviewDocuments, reviewerPhotos) {
 
             const userName = String(review.userName || "Movie Fan");
 
+            // Owner-only moderation. Firestore rules still enforce this;
+            // the button is simply hidden from everyone else.
+            const isAdmin = isAdminEmail(auth.currentUser?.email);
+
             // Google profile photos are saved with the review. For the
             // signed-in user, prefer the live Google photo so old reviews
             // saved without a photo still show the real avatar.
@@ -997,11 +1011,28 @@ async function renderHomepageReviews(reviewDocuments, reviewerPhotos) {
 
                     <p class="homepage-review-text">${escapeHtml(String(review.review || "")).replace(/\n/g, "<br>")}</p>
 
-                    <a class="homepage-review-movie" href="${escapeHtml(movieUrl)}">
-                        <i class="fa-solid fa-film"></i>
-                        ${escapeHtml(movieTitle)}
-                        <i class="fa-solid fa-arrow-right"></i>
-                    </a>
+                    <div class="homepage-review-footer">
+                        <a class="homepage-review-movie" href="${escapeHtml(movieUrl)}">
+                            <i class="fa-solid fa-film"></i>
+                            ${escapeHtml(movieTitle)}
+                            <i class="fa-solid fa-arrow-right"></i>
+                        </a>
+
+                        ${isAdmin ? `
+                            <button
+                                type="button"
+                                class="homepage-review-delete"
+                                data-review-id="${escapeHtml(reviewDocument.id)}"
+                                data-reviewer="${escapeHtml(userName)}"
+                                data-reviewer-id="${escapeHtml(String(review.userId || ""))}"
+                                data-movie-id="${escapeHtml(String(review.movieId || ""))}"
+                                title="Owner moderation: delete this review"
+                            >
+                                <i class="fa-solid fa-trash-can"></i>
+                                Delete
+                            </button>
+                        ` : ""}
+                    </div>
 
                 </article>
             `;
@@ -1182,7 +1213,85 @@ if (reviewerProfileOverlay) {
 
 if (homepageReviews) {
 
-    homepageReviews.addEventListener("click", (event) => {
+    homepageReviews.addEventListener("click", async (event) => {
+
+        const deleteButton = event.target.closest(
+            ".homepage-review-delete"
+        );
+
+        if (deleteButton) {
+
+            event.preventDefault();
+            event.stopPropagation();
+
+            if (!auth.currentUser ||
+                !isAdminEmail(auth.currentUser.email)) {
+                return;
+            }
+
+            const reviewId = deleteButton.dataset.reviewId;
+
+            if (!reviewId) {
+                return;
+            }
+
+            const reviewerName =
+                deleteButton.dataset.reviewer || "this reviewer";
+
+            if (!confirm(
+                `Delete ${reviewerName}'s review? This cannot be undone. 🗑️`
+            )) {
+                return;
+            }
+
+            deleteButton.disabled = true;
+
+            try {
+
+                const reviewerId = deleteButton.dataset.reviewerId;
+                const reviewMovieId = deleteButton.dataset.movieId;
+                const reviewIdsToDelete = new Set([reviewId]);
+
+                // Remove hidden duplicate copies too, so an older review
+                // from the same person does not pop back onto the homepage.
+                if (reviewerId) {
+                    const userReviews = await getDocs(
+                        query(
+                            collection(db, "reviews"),
+                            where("userId", "==", reviewerId)
+                        )
+                    );
+
+                    userReviews.forEach((reviewDocument) => {
+                        if (String(reviewDocument.data().movieId) ===
+                            String(reviewMovieId)) {
+                            reviewIdsToDelete.add(reviewDocument.id);
+                        }
+                    });
+                }
+
+                for (const id of reviewIdsToDelete) {
+                    await deleteDoc(doc(db, "reviews", id));
+                }
+
+                // The reviews snapshot re-renders the list automatically.
+
+            } catch (error) {
+
+                console.error("Homepage review delete error:", error);
+                deleteButton.disabled = false;
+
+                alert(
+                    error?.code === "permission-denied"
+                        ? "Firestore blocked this owner delete. Apply the admin delete rule from firestore-rules-reviews-admin-delete-SNIPPET.txt."
+                        : "Could not delete the review. Please try again."
+                );
+
+            }
+
+            return;
+
+        }
 
         const authorTarget = event.target.closest(
             ".homepage-review-author strong, .homepage-review-avatar"
@@ -3686,6 +3795,15 @@ async function backfillOwnReviewPhotos(user) {
 
 onAuthStateChanged(auth, async (user) => {
 
+    // Firebase can restore the user after the first reviews snapshot, so
+    // redraw the homepage cards to show/hide the owner delete buttons.
+    if (homepageReviews) {
+        renderHomepageReviews(
+            latestHomepageReviewDocuments,
+            latestHomepageReviewerPhotos
+        );
+    }
+
     if (user) {
 
         checkUserUsername();
@@ -3693,7 +3811,8 @@ onAuthStateChanged(auth, async (user) => {
 
         const userSnap = await getDoc(doc(db, "users", user.uid));
 
-        if (userSnap.exists() && userSnap.data().isAdmin) {
+        if (userSnap.exists() &&
+            (userSnap.data().isAdmin || isAdminEmail(user.email))) {
             adminButton.style.display = "flex";
         }
 

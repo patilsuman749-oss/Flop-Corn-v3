@@ -1,22 +1,27 @@
 // FLOP CORN service worker: fresh app shell + offline fallback.
 // HTML and code use network-first so deployed fixes reach users; images and other
 // static assets use cache-first for quicker repeat visits.
-const CACHE_NAME = "flopcorn-shell-v18";
+const CACHE_NAME = "flopcorn-shell-v20";
 const CORE_ASSETS = [
   "/index.html",
   "/movie.html",
   "/explore.html",
   "/category.html",
   "/box-office.html",
-  "/style.css?v=8",
+  "/style.css?v=9",
   "/performance-mobile-polish.css?v=2",
   "/home-mobile-fixes.css?v=5",
   "/favicon.ico",
   "/favicon-192.png",
   "/favicon-512.png",
   "/assets/images/flopcorn-logo.png",
+  "/assets/images/doomsday-battle.svg",
+  "/assets/images/doomsday-poster.jpg",
+  "/admin-config.js",
   "/manifest.json",
   "/theme.css?v=1",
+  "/doomsday-release.css?v=1",
+  "/doomsday-release.js?v=1",
   "/theme.js",
   "/logo-responsive.css?v=4",
   "/home-ai-widget.css?v=2",

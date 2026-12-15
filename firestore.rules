@@ -1,0 +1,172 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email in [
+          'patilsuman749@gmail.com',
+          'fcbayernmunich2010@gmail.com'
+        ];
+    }
+
+    // USERS: email is private; owner or admin only.
+    match /users/{userId} {
+      allow read: if isSignedIn()
+        && (request.auth.uid == userId || isAdmin());
+
+      allow create: if isSignedIn()
+        && request.auth.uid == userId
+        && request.resource.data.userId == userId
+        && request.resource.data.username is string
+        && request.resource.data.username.size() >= 3
+        && request.resource.data.username.size() <= 20
+        && request.resource.data.usernameLower is string
+        && request.resource.data.email is string
+        && request.resource.data.photoURL is string
+        && !request.resource.data.keys().hasAny(['isAdmin', 'role']);
+
+      allow update: if isSignedIn()
+        && request.auth.uid == userId
+        && request.resource.data.userId == userId
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['username', 'usernameLower', 'email', 'photoURL', 'userId']);
+
+      allow delete: if false;
+    }
+
+    // USERNAMES
+    match /usernames/{usernameId} {
+      allow read: if true;
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.username is string
+        && request.resource.data.username.size() >= 3
+        && request.resource.data.username.size() <= 20;
+      allow delete: if isSignedIn()
+        && resource.data.userId == request.auth.uid;
+      allow update: if false;
+    }
+
+    // WATCHLISTS
+    match /watchlists/{watchlistId} {
+      allow read: if isSignedIn()
+        && request.auth.uid == resource.data.userId;
+      allow create: if isSignedIn()
+        && request.auth.uid == request.resource.data.userId
+        && watchlistId == request.auth.uid + '_' + request.resource.data.movieId;
+      allow delete: if isSignedIn()
+        && request.auth.uid == resource.data.userId;
+      allow update: if false;
+    }
+
+    // REVIEWS
+    match /reviews/{reviewId} {
+      allow read: if true;
+
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.rating is number
+        && request.resource.data.rating >= 1
+        && request.resource.data.rating <= 10
+        && request.resource.data.review is string
+        && request.resource.data.review.size() <= 1000
+        && request.resource.data.movieId is number
+        && request.resource.data.movieTitle is string
+        && request.resource.data.moviePoster is string
+        && request.resource.data.userName is string
+        && request.resource.data.userName.size() <= 50
+        && request.resource.data.userPhoto is string
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.get('likeCount', 0) == 0
+        && request.resource.data.get('dislikeCount', 0) == 0;
+
+      allow update: if isSignedIn()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['likeCount', 'dislikeCount'])
+        && validVoteUpdate(reviewId);
+
+      // Owners can delete any review; everyone else only their own.
+      allow delete: if isSignedIn()
+        && (request.auth.uid == resource.data.userId || isAdmin());
+
+      function validVoteUpdate(reviewId) {
+        let votePath = /databases/$(database)/documents/reviews/$(reviewId)/votes/$(request.auth.uid);
+        let before = get(votePath);
+        let after = getAfter(votePath);
+        let oldLike = resource.data.get('likeCount', 0);
+        let oldDislike = resource.data.get('dislikeCount', 0);
+        let newLike = request.resource.data.get('likeCount', 0);
+        let newDislike = request.resource.data.get('dislikeCount', 0);
+
+        return (
+          (!before.exists() && after.exists()
+            && after.data.get('type', '') == 'like'
+            && newLike == oldLike + 1 && newDislike == oldDislike)
+          ||
+          (before.exists() && before.data.get('type', '') == 'like' && !after.exists()
+            && newLike == oldLike - 1 && newDislike == oldDislike)
+          ||
+          (before.exists() && before.data.get('type', '') == 'like'
+            && after.exists() && after.data.get('type', '') == 'dislike'
+            && newLike == oldLike - 1 && newDislike == oldDislike + 1)
+          ||
+          (!before.exists() && after.exists()
+            && after.data.get('type', '') == 'dislike'
+            && newLike == oldLike && newDislike == oldDislike + 1)
+          ||
+          (before.exists() && before.data.get('type', '') == 'dislike' && !after.exists()
+            && newLike == oldLike && newDislike == oldDislike - 1)
+          ||
+          (before.exists() && before.data.get('type', '') == 'dislike'
+            && after.exists() && after.data.get('type', '') == 'like'
+            && newLike == oldLike + 1 && newDislike == oldDislike - 1)
+        )
+        && newLike >= 0
+        && newDislike >= 0;
+      }
+
+      // VOTES
+      match /votes/{userId} {
+        allow read: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isSignedIn()
+          && request.auth.uid == userId
+          && request.resource.data.type in ['like', 'dislike']
+          && request.resource.data.createdAt == request.time;
+        allow update: if isSignedIn()
+          && request.auth.uid == userId
+          && request.resource.data.type in ['like', 'dislike']
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['type', 'createdAt']);
+        allow delete: if isSignedIn()
+          && request.auth.uid == userId;
+      }
+    }
+
+    // MOVIE NEWS: Admin SDK only.
+    match /movieNews/{newsId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // MOVIE COLLECTIONS
+    match /movieCollections/{collectionId} {
+      allow read: if resource.data.isPublic == true
+        || (isSignedIn() && request.auth.uid == resource.data.userId);
+      allow create: if isSignedIn()
+        && request.auth.uid == request.resource.data.userId
+        && request.resource.data.isPublic is bool;
+      allow update: if isSignedIn()
+        && request.auth.uid == resource.data.userId
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.isPublic is bool;
+      allow delete: if isSignedIn()
+        && request.auth.uid == resource.data.userId;
+    }
+  }
+}

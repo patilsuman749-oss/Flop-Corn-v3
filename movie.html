@@ -1467,6 +1467,8 @@
     font-size: 13px;
     font-weight: 800;
 
+    cursor: pointer;
+
     transition: 0.25s;
 }
 
@@ -1480,6 +1482,27 @@
     box-shadow:
         0 8px 25px
         rgba(229, 57, 53, 0.3);
+}
+
+/* Owner moderation — only rendered for the site-owner accounts. */
+.delete-review-admin {
+    border-color: rgba(255, 210, 28, 0.45);
+    color: #ffd21c;
+    background: rgba(255, 210, 28, 0.08);
+}
+
+.delete-review-admin:hover {
+    color: #111;
+    background: #ffd21c;
+    border-color: #ffd21c;
+
+    box-shadow:
+        0 8px 25px
+        rgba(255, 210, 28, 0.3);
+}
+
+.delete-review i {
+    font-size: 12px;
 }
 
 .flopcorn-logo-img {
@@ -2116,6 +2139,8 @@ import {
     escapeHtml,
     POSTER_IMAGE_URL
 } from "./collections.js";
+
+import { isAdminEmail } from "./admin-config.js";
 
 
         const FALLBACK_AVATAR = "assets/images/flopcorn-logo.png";
@@ -4054,6 +4079,10 @@ function renderPublicReviews(snapshot) {
             auth.currentUser &&
             auth.currentUser.uid === reviewData.userId;
 
+        // The site owner can moderate any review. This only controls the
+        // button; Firestore rules are what actually enforce the permission.
+        const isAdmin = isAdminEmail(auth.currentUser?.email);
+
         // Photo priority: the photo stored with this review, the signed-in
         // user's live Google photo (older reviews saved no photo), any
         // photo the same reviewer used elsewhere, then initials.
@@ -4124,9 +4153,18 @@ function renderPublicReviews(snapshot) {
     </div>
 
     ${
-        isMyReview
-        ? `<button class="delete-review" data-id="${reviewId}">
-                🗑️ Delete Review
+        isMyReview || isAdmin
+        ? `<button
+                type="button"
+                class="delete-review${isAdmin && !isMyReview ? " delete-review-admin" : ""}"
+                data-id="${reviewId}"
+                data-own="${isMyReview ? "true" : "false"}"
+                data-reviewer="${escapeHtml(userName)}"
+                data-reviewer-id="${reviewUserId}"
+                title="${isAdmin && !isMyReview ? "Owner moderation: delete this review" : "Delete your review"}"
+           >
+                <i class="fa-solid fa-trash-can"></i>
+                ${isAdmin && !isMyReview ? "Delete Review (Owner)" : "Delete Review"}
            </button>`
         : ""
     }
@@ -4413,8 +4451,30 @@ publicReviews.addEventListener("click", async (event) => {
         return;
     }
 
+    if (!auth.currentUser) {
+        alert("Please sign in with Google first 🍿");
+        return;
+    }
+
+    const isOwnReview =
+        deleteButton.dataset.own === "true";
+
+    const isAdmin =
+        isAdminEmail(auth.currentUser.email);
+
+    // Only the reviewer or a site-owner account may delete this review.
+    if (!isOwnReview && !isAdmin) {
+        alert("Only the site owner can delete someone else's review.");
+        return;
+    }
+
+    const reviewerName =
+        deleteButton.dataset.reviewer || "this reviewer";
+
     const confirmDelete = confirm(
-        "Are you sure you want to delete your review? 🗑️"
+        isOwnReview
+            ? "Are you sure you want to delete your review? 🗑️"
+            : `Delete ${reviewerName}'s review? This cannot be undone. 🗑️`
     );
 
     if (!confirmDelete) {
@@ -4426,27 +4486,41 @@ publicReviews.addEventListener("click", async (event) => {
         const reviewId =
             deleteButton.dataset.id;
 
-        // Remove every copy this user has for this movie, not just the
-        // visible one, so an older duplicate does not reappear.
-        const userReviews = await getDocs(
-            query(
-                collection(db, "reviews"),
-                where("userId", "==", auth.currentUser.uid)
-            )
-        );
+        if (!reviewId) {
+            return;
+        }
+
+        // Remove every copy this reviewer has for this movie, not just the
+        // visible one, so an older duplicate does not reappear. For owner
+        // moderation this uses the review author's uid instead of our own.
+        const targetUserId =
+            isOwnReview
+                ? auth.currentUser.uid
+                : deleteButton.dataset.reviewerId;
 
         const reviewIdsToDelete = new Set([reviewId]);
 
-        userReviews.forEach((reviewDocument) => {
+        if (targetUserId) {
 
-            if (
-                String(reviewDocument.data().movieId) ===
-                String(movieId)
-            ) {
-                reviewIdsToDelete.add(reviewDocument.id);
-            }
+            const userReviews = await getDocs(
+                query(
+                    collection(db, "reviews"),
+                    where("userId", "==", targetUserId)
+                )
+            );
 
-        });
+            userReviews.forEach((reviewDocument) => {
+
+                if (
+                    String(reviewDocument.data().movieId) ===
+                    String(movieId)
+                ) {
+                    reviewIdsToDelete.add(reviewDocument.id);
+                }
+
+            });
+
+        }
 
         for (const id of reviewIdsToDelete) {
             await deleteDoc(doc(db, "reviews", id));
@@ -4458,9 +4532,16 @@ publicReviews.addEventListener("click", async (event) => {
 
         console.error(error);
 
-        alert(
-            "Could not delete the review. Please try again."
-        );
+        if (error?.code === "permission-denied" && isAdmin && !isOwnReview) {
+            alert(
+                "Firestore blocked this owner delete. Apply the admin " +
+                "delete rule from firestore-rules-reviews-admin-delete-SNIPPET.txt."
+            );
+        } else {
+            alert(
+                "Could not delete the review. Please try again."
+            );
+        }
 
     }
 

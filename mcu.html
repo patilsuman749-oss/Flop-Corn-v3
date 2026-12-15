@@ -20,6 +20,7 @@
 (function(){try{if(localStorage.getItem("flopCornTheme")==="light"){document.documentElement.classList.add("light-mode");}}catch(e){}})();
 </script>
 <link rel="stylesheet" href="theme.css?v=1">
+<link rel="stylesheet" href="doomsday-release.css?v=1">
 
 <style id="flopcorn-wide-logo-override">
 .flopcorn-logo-img,.logo-icon img,.movie-logo img,.ai-logo img,.category-logo img,.explore-logo img,.quiz-logo img,.sched-logo img,.footer-logo img{width:clamp(118px,15vw,190px);height:auto;max-height:72px;object-fit:contain;border-radius:0;display:block}
@@ -38,6 +39,15 @@
 <h1>Marvel MCU Saga</h1>
 <p>Explore every Marvel movie from Phase 1 to Phase 6</p>
 </div>
+
+<a class="doomsday-mcu-spotlight" href="movie.html?id=1003596" aria-label="Avengers Doomsday — view movie details and reviews">
+    <div class="doomsday-mcu-copy">
+        <div class="doomsday-mcu-kicker"><span class="doomsday-dot"></span> Phase 6 Finale · In Cinemas Dec 17</div>
+        <h2>Avengers: <span>Doomsday</span></h2>
+        <p>Worlds collide and Doctor Doom rises. The end of the Multiverse Saga begins in Indian theatres on December 17 — give it your verdict on FlopCorn.</p>
+    </div>
+    <span class="doomsday-mcu-cta">View movie <i class="fa-solid fa-arrow-right"></i></span>
+</a>
 
 <!-- PHASE 1 HERE -->
  <h2 class="phase-title">🔥 Phase 1</h2>
@@ -340,8 +350,9 @@
 </div>
 </a>
 
-<a href="movie.html" class="movie-link">
-<div class="movie-card">
+<a href="movie.html?id=1003596" class="movie-link">
+<div class="movie-card doomsday-card">
+<span class="doomsday-card-tag">In Cinemas</span>
 <img src="https://upload.wikimedia.org/wikipedia/en/e/ee/Avengers_Doomsday_poster.jpg?utm_source=en.wikipedia.org&utm_campaign=index&utm_content=original">
 <h3>Avengers: Doomsday</h3>
 </div>

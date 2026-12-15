@@ -9,11 +9,7 @@ import {
 } from "./firebase.js";
 
 import { escapeHtml } from "./collections.js";
-
-const ADMIN_EMAILS = [
-    "patilsuman749@gmail.com",
-    "fcbayernmunich2010@gmail.com"
-];
+import { isAdminEmail } from "./admin-config.js";
 
 const FALLBACK_AVATAR = "assets/images/flopcorn-logo.png";
 
@@ -29,7 +25,7 @@ onAuthStateChanged(auth, async (user) => {
         const userRef = doc(db, "users", user.uid);
         const userSnap = await getDoc(userRef);
 
-        if (!userSnap.exists() || !ADMIN_EMAILS.includes(user.email)) {
+        if (!userSnap.exists() || !isAdminEmail(user.email)) {
             window.location.href = "index.html";
             return;
         }
